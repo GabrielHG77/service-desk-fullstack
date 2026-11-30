@@ -15,6 +15,13 @@
   <aside class="sidebar" aria-label="Pasta e arquivos">
     <div class="brand"><img src="/ui/icon.png" alt="" width="26" height="26"><span>Consolidador CBA</span></div>
     <section class="side-section">
+      <h3 id="kind-label">Ler</h3>
+      <div class="segmented kind-tabs" role="radiogroup" aria-labelledby="kind-label" id="kind-tabs">
+        <button type="button" role="radio" data-kind="sap" title="A aba Data dos arquivos do SAP: as características viram colunas">Arquivos do SAP</button>
+        <button type="button" role="radio" data-kind="boq" title="As listas BoQ (Sales BoQ List .xlsm), já organizadas: um item por linha">Listas BoQ</button>
+      </div>
+    </section>
+    <section class="side-section">
       <h3>Pasta</h3>
       <div class="folder-card" id="folder-card"></div>
     </section>
@@ -68,7 +75,7 @@
     <section class="unavailable" id="empty" hidden>
       <svg class="hero-sym" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" d="M2.5 5.75c0-.69.56-1.25 1.25-1.25h3.6c.33 0 .65.13.88.37l1.32 1.33h6.7c.69 0 1.25.56 1.25 1.25v7.8c0 .69-.56 1.25-1.25 1.25H3.75c-.69 0-1.25-.56-1.25-1.25z"/><path fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" d="M10 8.6v4.8M7.6 11h4.8"/></svg>
       <h2>Escolha a pasta dos arquivos</h2>
-      <p>Selecione a pasta <b>DadosCBA</b>. O app lê a aba Data de cada Excel, transforma as características em colunas e junta tudo em uma tabela. Da próxima vez ele já abre nessa pasta.</p>
+      <p id="empty-intro">Selecione a pasta <b>DadosCBA</b>. O app lê a aba Data de cada Excel, transforma as características em colunas e junta tudo em uma tabela. Da próxima vez ele já abre nessa pasta.</p>
       <div class="actions">
         <button class="btn prominent large" type="button" data-action="choose">Escolher pasta…</button>
         <button class="btn large" type="button" data-action="sample">Ver exemplo</button>
@@ -174,7 +181,7 @@
             </div>
           </div>
         </div>
-        <p class="footer">Primeiro valor é o que a consulta do Power Query fazia. Todos junta na célula os valores diferentes, separados por " | ".</p>
+        <p class="footer">Valem para os arquivos do SAP (as listas BoQ são lidas na aba BoQ). Primeiro valor é o que a consulta do Power Query fazia. Todos junta na célula os valores diferentes, separados por " | ".</p>
       </section>
       <section class="form-section">
         <h4>Gravação na planilha</h4>
@@ -186,7 +193,7 @@
       <section class="form-section">
         <h4>Colunas</h4>
         <div class="group"><textarea id="opt-columns" rows="10" spellcheck="false" aria-label="Colunas, uma por linha"></textarea></div>
-        <p class="footer">Uma por linha, na ordem em que vão para o Excel. As que não existirem nos arquivos são puladas.</p>
+        <p class="footer">Uma por linha, na ordem em que vão para o Excel. As que não existirem nos arquivos são puladas. Length (comprimento do módulo × quantidade ÷ 1000) sempre entra: se não estiver na lista, vai no fim.</p>
         <div class="group">
           <label class="row" for="opt-extras"><span>Incluir características fora da lista</span><input class="switch" id="opt-extras" type="checkbox" role="switch"></label>
         </div>

@@ -33,6 +33,8 @@ var uiFS embed.FS
 // Config is what the app remembers between runs, in %APPDATA%\ConsolidadorCBA\config.json.
 type Config struct {
 	Folder    string   `json:"folder"`
+	BoqFolder string   `json:"boqFolder"` // the folder with the Sales BoQ lists (the BoQ tab)
+	Kind      string   `json:"kind"`      // the tab open last: "sap" or "boq"
 	ExportDir string   `json:"exportDir"`
 	Sheet     string   `json:"sheet"`
 	Decimal   string   `json:"decimal"`
@@ -86,7 +88,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.4.4"
+const version = "1.5.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -297,7 +299,8 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		old := a.config()
-		c.Folder, c.ExportDir, c.Planilha = old.Folder, old.ExportDir, old.Planilha // these change only through the dialogs and the scan
+		// These change only through the dialogs and the scan.
+		c.Folder, c.BoqFolder, c.ExportDir, c.Planilha = old.Folder, old.BoqFolder, old.ExportDir, old.Planilha
 		if err := a.saveConfig(c); err != nil {
 			writeError(w, http.StatusInternalServerError, "Não foi possível guardar os ajustes: "+err.Error())
 			return
@@ -305,7 +308,11 @@ func (a *app) handler() http.Handler {
 		writeJSON(w, http.StatusOK, c)
 	})
 	mux.HandleFunc("POST /api/pick-folder", func(w http.ResponseWriter, r *http.Request) {
-		p, err := a.desk.pickFolder(a.config().Folder)
+		start := a.config().Folder
+		if r.URL.Query().Get("kind") == "boq" && a.config().BoqFolder != "" {
+			start = a.config().BoqFolder
+		}
+		p, err := a.desk.pickFolder(start)
 		if errors.Is(err, errCancelled) {
 			writeJSON(w, http.StatusOK, map[string]any{"cancelled": true})
 			return
@@ -318,8 +325,12 @@ func (a *app) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/scan", func(w http.ResponseWriter, r *http.Request) {
 		root := r.URL.Query().Get("path")
+		boq := r.URL.Query().Get("kind") == "boq"
 		if root == "" {
 			root = a.config().Folder
+			if boq {
+				root = a.config().BoqFolder
+			}
 		}
 		if root == "" {
 			writeError(w, http.StatusNotFound, "Nenhuma pasta escolhida.")
@@ -341,7 +352,11 @@ func (a *app) handler() http.Handler {
 		a.files = paths
 		a.mu.Unlock()
 		c := a.config()
-		c.Folder = root
+		if boq {
+			c.BoqFolder = root
+		} else {
+			c.Folder = root
+		}
 		a.saveConfig(c)
 		writeJSON(w, http.StatusOK, res)
 	})
@@ -371,6 +386,27 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "no-store")
 		t.encode(w)
+	})
+	// A whole sheet, for the BoQ lists (grid.go).
+	mux.HandleFunc("GET /api/grid", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		p, ok := a.files[r.URL.Query().Get("id")]
+		a.mu.Unlock()
+		if !ok {
+			writeError(w, http.StatusNotFound, "Arquivo fora da última leitura da pasta.")
+			return
+		}
+		g, err := readGrid(p, r.URL.Query().Get("sheet"))
+		var problem fileProblem
+		if errors.As(err, &problem) {
+			writeJSON(w, http.StatusOK, map[string]string{"problem": string(problem)})
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusConflict, readFailure(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, g)
 	})
 	mux.HandleFunc("POST /api/export", func(w http.ResponseWriter, r *http.Request) {
 		kind := r.URL.Query().Get("kind")

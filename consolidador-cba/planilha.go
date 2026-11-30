@@ -41,16 +41,21 @@ type planilhaInfo struct {
 	Sheets    []string          `json:"sheets"`
 	Tables    []string          `json:"tables"` // Excel tables (Inserir > Tabela) on the data sheet
 	Rows      int               `json:"rows"`
-	Keys      map[string]string `json:"keys"`   // "salesdoc|item" -> Arquivo Origem
-	Filled    map[string]string `json:"filled"` // "salesdoc|item" -> the columns with something, in hex: bit i = Header[i]
+	Keys      map[string]string `json:"keys"`   // itemKey -> Arquivo Origem
+	Filled    map[string]string `json:"filled"` // itemKey -> the columns with something, in hex: bit i = Header[i]
 	Query     string            `json:"query"`  // the Excel table on the data sheet that a Power Query query fills, if any
 }
 
 type gravarReq struct {
 	Columns []string `json:"columns"`
 	Rows    [][]any  `json:"rows"`
-	Replace bool     `json:"replace"` // Regravar: overwrite the items already there instead of skipping them
-	Backup  *bool    `json:"backup"`  // the screen's choice, so a switch flipped just before is not lost; nil = the saved one
+	Replace bool     `json:"replace"` // Regravar: overwrite the items already there instead of completing them
+	// Items already there that get every value the request has (the SAP over a BoQ list, a newer revision of a
+	// list over an older one); what the request does not have stays, Regravar or not.
+	Over []string `json:"over"`
+	// Items already there that are only completed, Regravar or not: a BoQ list never changes what came from the SAP.
+	Keep   []string `json:"keep"`
+	Backup *bool    `json:"backup"` // the screen's choice, so a switch flipped just before is not lost; nil = the saved one
 }
 
 type gravarResult struct {
@@ -131,12 +136,41 @@ func keyPart(v any) string {
 	return strings.TrimLeft(s, "0")
 }
 
-func itemKey(doc, item any) string {
+// itemKey is an item's key, as rowKey in ui/app.js: Sales Doc. + Item. A BoQ list without the order number has the
+// list in place of the Sales Doc.: its file name without the revision, so REV04 is the same item as REV03.
+func itemKey(doc, item, origin any) string {
 	d, i := keyPart(doc), keyPart(item)
 	if d == "" && i == "" {
 		return ""
 	}
+	if d == "" && i != "" {
+		if list := boqList(fmt.Sprint(origin)); origin != nil && list != "" {
+			d = "boq:" + list
+		}
+	}
 	return d + "|" + i
+}
+
+// revToken is a revision in a BoQ list's name: REV03, Rev3, R15 (the template's revision).
+var revToken = regexp.MustCompile(`(?i)^(rev|r)\.?(\d+)$`)
+
+// boqList is a list's name without the folder, the extension and the revisions, in lower case: what stays the same
+// from one revision of a BoQ list to the next.
+func boqList(origin string) string {
+	name := strings.TrimSpace(filepath.Base(strings.ReplaceAll(strings.TrimSpace(origin), "\\", "/")))
+	if name == "" || name == "." {
+		return ""
+	}
+	if ext := filepath.Ext(name); strings.EqualFold(ext, ".xlsm") || strings.EqualFold(ext, ".xlsx") {
+		name = strings.TrimSuffix(name, ext)
+	}
+	var keep []string
+	for _, t := range strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == ' ' || r == '-' }) {
+		if !revToken.MatchString(t) {
+			keep = append(keep, strings.ToLower(t))
+		}
+	}
+	return strings.Join(keep, "_")
 }
 
 func trimmed(row []string) []string {
@@ -305,7 +339,7 @@ func readPlanilha(path string) (planilhaInfo, error) {
 				return true
 			}
 			r := rowTexts(row)
-			if k := itemKey(cell(r, iDoc), cell(r, iItem)); k != "" {
+			if k := itemKey(cell(r, iDoc), cell(r, iItem), cell(r, iFile)); k != "" {
 				info.Keys[k] = strings.TrimSpace(cell(r, iFile))
 				mask := filledMask(r, len(info.Header))
 				if prev, ok := info.Filled[k]; ok {
@@ -554,7 +588,7 @@ func tableBounds(ref string) (c1, r1, c2, r2 int, err error) {
 // writePlanilha adds (or, with Replace, rewrites) the rows in the spreadsheet itself; backup first copies it to .bak.xlsx.
 func writePlanilha(path string, req gravarReq, backup bool) (gravarResult, error) {
 	res := gravarResult{Path: path}
-	iDocReq, iItemReq := indexCanon(req.Columns, "Sales Doc."), indexCanon(req.Columns, "Item")
+	iDocReq, iItemReq, iFileReq := indexCanon(req.Columns, "Sales Doc."), indexCanon(req.Columns, "Item"), indexCanon(req.Columns, "Arquivo Origem")
 	if iDocReq < 0 || iItemReq < 0 {
 		return res, errors.New("a lista de colunas precisa ter Sales Doc. e Item para gravar na planilha")
 	}
@@ -617,11 +651,19 @@ func writePlanilha(path string, req gravarReq, backup bool) (gravarResult, error
 	// Every row of each item: a spreadsheet made by a Power Query query can have the same item on two rows, and
 	// both get the values.
 	existing := map[string][]int{}
-	iDoc, iItem := indexCanon(header, "Sales Doc."), indexCanon(header, "Item")
+	iDoc, iItem, iFile := indexCanon(header, "Sales Doc."), indexCanon(header, "Item"), indexCanon(header, "Arquivo Origem")
 	for i := lay.headerRow; i < len(lay.rows); i++ {
-		if k := itemKey(cell(lay.rows[i], iDoc), cell(lay.rows[i], iItem)); k != "" {
+		if k := itemKey(cell(lay.rows[i], iDoc), cell(lay.rows[i], iItem), cell(lay.rows[i], iFile)); k != "" {
 			existing[k] = append(existing[k], i+1)
 		}
+	}
+
+	over, keep := map[string]bool{}, map[string]bool{}
+	for _, k := range req.Over {
+		over[k] = true
+	}
+	for _, k := range req.Keep {
+		keep[k] = true
 	}
 
 	dateStyle, err := dateStyleOf(f)
@@ -634,12 +676,19 @@ func writePlanilha(path string, req gravarReq, backup bool) (gravarResult, error
 		if len(values) != len(req.Columns) {
 			return res, errors.New("linha com número de colunas diferente do cabeçalho")
 		}
-		key := itemKey(values[iDocReq], values[iItemReq])
+		var origin any
+		if iFileReq >= 0 {
+			origin = values[iFileReq]
+		}
+		key := itemKey(values[iDocReq], values[iItemReq], origin)
 		if key == "" {
 			continue
 		}
 		rows, found := existing[key]
-		complete := found && !req.Replace // an item already there: only its empty cells get a value
+		// An item already there: only its empty cells get a value, unless it is rewritten (Regravar) or the request
+		// wins over what is there (over).
+		complete := found && (keep[key] || !req.Replace && !over[key])
+		onlyValues := found && !complete && over[key] // over, even in Regravar: a value the request does not have does not erase one
 		switch {
 		case complete:
 		case found:
@@ -653,10 +702,11 @@ func writePlanilha(path string, req gravarReq, backup bool) (gravarResult, error
 		filled := false
 		for _, row := range rows {
 			for j := range req.Columns {
+				v, isText := values[j].(string)
+				if (complete || onlyValues) && (values[j] == nil || isText && strings.TrimSpace(v) == "") {
+					continue
+				}
 				if complete {
-					if v, ok := values[j].(string); values[j] == nil || ok && strings.TrimSpace(v) == "" {
-						continue
-					}
 					if written[[2]int{row, target[j]}] || row-1 < len(lay.rows) && strings.TrimSpace(cell(lay.rows[row-1], target[j]-1)) != "" {
 						continue
 					}

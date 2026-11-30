@@ -1,0 +1,145 @@
+// Testes da consolidação (ui/core.js), sem tela: node e2e/core.test.js
+"use strict";
+const assert = require("assert");
+const path = require("path");
+const CBA = require(path.join(__dirname, "..", "ui", "core.js"));
+
+const s = CBA.defaultSettings();
+let failed = 0, passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log("ok   " + name); }
+  catch (err) { failed++; console.log("FAIL " + name + "\n     " + String(err.message).split("\n").join("\n     ")); }
+}
+const show = (res, cols) => res.rows.map((r) => cols.map((c) => CBA.displayValue(r, c, ",")).join(" | "));
+
+// Uma aba Data como a do SAP, em linhas de [Sales Doc., Item, Material, Internal char no., Characteristic Value, Val from].
+function sap(rows, head = ["Sales Doc.", "Item", "Material", "Internal char no.", "Characteristic Value", "Val from"]) {
+  return CBA.tableFromAoa([head, ...rows]);
+}
+
+test("exportação sem Created On, SOrg. e Order Quantity: os valores vêm das características", () => {
+  const t = sap([
+    [700, 10, "MCP2", "CC_VBAK_ERDAT", null, "2,0260814000000000E+07"],
+    [700, 10, "MCP2", "CC_VBAK_VKORG", "BR10", null],
+    [700, 10, "MCP2", "CC_VBAP_KWMENG", null, 34],
+    [700, 10, "MCP2", "AT_MCP2_MOD_LEN_M", null, 1000],
+    [700, 20, "MCP2", "RD_VBAP_KWMENG", null, 11],
+    [700, 20, "MCP2", "AT_MCP2_PIT_M", null, 1.5],
+    [800, 10, "MCP2", "CC_VBAK_AUDAT", "20260810", null],
+    [800, 10, "MCP2", "RD_MOD_REF_VBAK_VKORG", "BR10", null],
+    [800, 10, "MCP2", "RD_MOD_NREF_VBAP_KWMENG", null, 2],
+    [800, 20, "MCP2", "AT_MCP2_PIT_M", null, 1.1],
+    [900, 10, "MCP2", "CC_VBAP_ERDAT", "20260901", null],
+    [900, 20, "MCP2", "RD_MOD_REF_VBAP_ERDAT", "20260828", null],
+    [900, 20, "MCP2", "CC_VBAP_KWMENG", null, 3],
+    [950, 10, "MCP2", "AT_MCP2_PIT_M", null, 2]
+  ]);
+  const p = CBA.processSheet(t, "EXPORT.xlsx", false, s);
+  const res = CBA.combine([p], s);
+  assert.deepStrictEqual(show(res, ["Sales Doc.", "Item", "Created On", "SOrg.", "Order Quantity", "Length"]), [
+    "700 | 10 | 14/08/2026 | BR10 | 34 | 34",
+    "700 | 20 | 14/08/2026 | BR10 | 11 | ",
+    "800 | 10 | 10/08/2026 | BR10 | 2 | ",
+    "800 | 20 | 10/08/2026 | BR10 |  | ",
+    "900 | 10 | 28/08/2026 | BR10 |  | ",
+    "900 | 20 | 28/08/2026 | BR10 | 3 | ",
+    "950 | 10 |  | BR10 |  | "
+  ]);
+  const info = p.msgs.find((m) => m.text.startsWith("O arquivo não tem as colunas Created On, SOrg., Order Quantity"));
+  assert.ok(info, JSON.stringify(p.msgs));
+  assert.ok(info.text.endsWith("1 sem Created On, 3 sem Order Quantity."), info.text);
+});
+
+test("Length = AT_MCP2_MOD_LEN_M × Order Quantity ÷ 1000, e no fim da lista de colunas", () => {
+  const head = ["Sales Doc.", "Item", "Created On", "SOrg.", "Material", "Order Quantity", "Internal char no.", "Characteristic Value", "Val from"];
+  const t = CBA.tableFromAoa([head,
+    [1, 10, 46200, "BR10", "M", 12, "AT_MCP2_MOD_LEN_M", null, "1.110"],
+    [1, 20, 46200, "BR10", "M", null, "AT_MCP2_MOD_LEN_M", "780", null],
+    [1, 20, 46200, "BR10", "M", null, "CC_VBAP_KWMENG", null, 3],
+    [1, 30, 46200, "BR10", "M", 2, "AT_MCP2_PIT_M", null, 60]
+  ]);
+  const old = { ...s, columns: ["Sales Doc.", "Item", "AT_MCP2_MOD_LEN_M"] }; // ajustes de uma versão sem Length
+  const res = CBA.combine([CBA.processSheet(t, "a.xlsx", false, old)], old);
+  assert.deepStrictEqual(res.cols, ["Sales Doc.", "Item", "AT_MCP2_MOD_LEN_M", "Length"]);
+  assert.deepStrictEqual(res.rows.map((r) => r.Length), [13.32, 2.34, null]);
+  assert.strictEqual(CBA.exportTable(res).rows[0].join(","), "0,1,1,10,3,13.32,2,1110");
+  assert.ok(CBA.DEFAULT_COLUMNS.includes("Length"));
+  assert.deepStrictEqual(CBA.listColumns({ columns: ["Item", "length"] }), ["Item", "length"]);
+});
+
+test("o mesmo item em dois arquivos do SAP fica numa linha só, sem perder valor", () => {
+  const head = ["Sales Doc.", "Item", "Created On", "SOrg.", "Material", "Order Quantity", "Internal char no.", "Characteristic Value", "Val from"];
+  const jun = CBA.processSheet(CBA.tableFromAoa([head, [5, 10, 46200, "BR10", "M", 1, "AT_MCP2_PIT_M", null, 60]]), "jun.xlsx", false, s);
+  const jul = CBA.processSheet(CBA.tableFromAoa([head,
+    [5, 10, 46230, "BR10", "M", 1, "AT_MCP2_PIT_M", null, 72],
+    [5, 10, 46230, "BR10", "M", 1, "AT_MCP2_BLT_TYP", "PolyV", null]]), "jul.xlsx", false, s);
+  const res = CBA.combine([jun, jul], s);
+  assert.deepStrictEqual(show(res, ["Sales Doc.", "Item", "Created On", "Arquivo Origem", "AT_MCP2_PIT_M", "AT_MCP2_BLT_TYP"]),
+    ["5 | 10 | 27/06/2026 | jun.xlsx | 60 | PolyV"]);
+  assert.ok(res.notes[0].startsWith("1 linha era de um item que já veio"), res.notes[0]);
+});
+
+// Uma lista BoQ como o programa manda a aba (grid.go): linha 1 em diante.
+function boq(top, items) {
+  const rows = [
+    [null, null, null, null, null, "Updated", 46261],
+    ["Offer-Number /\nOpportunity ID", null, "Opportunity ID Revision", null, "Ordernumber:", top.order ?? null, "Customer:", null, null, null, "Incoterm: ↓", "Order Date:", top.date ?? null],
+    ["Layout-Drawing-Number:", null, null, null, null, null, null, null, null, null, null, "Delivery Date:", null, null, "SU Order No: \nführende SAP-Nr.:", top.su ?? null],
+    [],
+    ["Layout Position Number", "SAP POS Number", "SAP Material \nNumber", "Qty of Modules", "Module Length (ML)", "Pitch (P)", "Between Frames (BF)",
+      "Belt Type", "Function Angle", "Motor Power (Main Drive)", "Motor Voltage (Main Drive)", "Gear Ratio (Main Drive)", "Motor Power (Motor Type 2)",
+      "Control Card\nAbbreviation", "Electrical Interfaces", "Sensor Supplier", "Pitch (P) of the Master Conveyor"],
+    [null, null, null, null, " [mm]", " [mm]", " [mm]", null, " [°]", " [kW]", "[V]", null, "[kW]"],
+    ...items
+  ];
+  return { sheet: "BoQ", date1904: false, rows };
+}
+const conveyor = (pos, mat, qty, len) => ["CC-" + pos, pos, mat, qty, len, 60, 420, "PolyV", 15.2, 0.035, 24, 42, null, "MC", "AI", "Sick", 999];
+
+test("lista BoQ: colunas pelo nome, data da Order Date (M2), kW em W, Sales Doc. do SU Order No", () => {
+  const p = CBA.processBoq(boq({ date: "7/2/2026", su: "0004711" }, [conveyor(10, "AT-RM8310-E2", 2, 780), [], [null, null, "nota"], ["SUP", 20, 1111807, 12]]),
+    "Obra_Sales_BoQ_List_R15_REV03.xlsm", s);
+  const res = CBA.combine([p], s);
+  assert.deepStrictEqual(show(res, ["Sales Doc.", "Item", "Created On", "SOrg.", "Material", "Order Quantity", "AT_MCP2_PIT_M", "AT_MCP2_RD_POW_M",
+    "AT_MCP2_FKT_ANG", "AT_MCP2_CTR_CRD_TYP", "CC_VBAP_MATNR", "CC_VBAP_KWMENG", "AT_MCP2_MOD_LEN_M", "Length"]), [
+    "4711 | 10 | 07/02/2026 |  | AT-RM8310-E2 | 2 | 60 | 35 | 15,2 | MC | AT-RM8310-E2 | 2 | 780 | 1,56",
+    "4711 | 20 | 07/02/2026 |  | 1111807 | 12 |  |  |  |  | 1111807 | 12 |  | "
+  ]);
+  assert.deepStrictEqual(p.msgs, []);
+});
+
+test("lista BoQ sem Order Date nem número do pedido: Created On da Updated, com aviso, e a chave pela lista", () => {
+  const p = CBA.processBoq(boq({}, [conveyor(10, "X", 1, 780)]), "261112_172018C.Santos_Sales_BoQ_List_R15_REV03.xlsm", s);
+  assert.strictEqual(CBA.serialToText(p.rows[0]["Created On"]), "27/08/2026");
+  assert.strictEqual(p.rows[0]["Sales Doc."], null);
+  assert.deepStrictEqual(p.msgs.map((m) => m.level), ["warn", "info"]);
+  assert.strictEqual(CBA.rowKey(p.rows[0]), "boq:261112_172018c.santos_sales_boq_list|10");
+  assert.throws(() => CBA.processBoq({ sheet: "BoQ", rows: [["outra coisa"]] }, "x.xlsm", s), /não tem a coluna "SAP POS Number"/);
+});
+
+test("duas revisões da mesma lista: vale a mais nova, e a mais velha só completa", () => {
+  const rev1 = CBA.processBoq(boq({ date: 46240 }, [conveyor(10, "X", 1, 780), conveyor(20, "Y", 1, 660)]), "Obra_Sales_BoQ_List_R15_REV01.xlsm", s);
+  const rev2 = CBA.processBoq(boq({ date: 46240 }, [conveyor(10, "X", 1, 900)]), "Obra_Sales_BoQ_List_R16_REV02.xlsm", s);
+  const res = CBA.combine([rev2, rev1], s);
+  assert.deepStrictEqual(show(res, ["Item", "Arquivo Origem", "AT_MCP2_MOD_LEN_M", "Length"]), [
+    "10 | Obra_Sales_BoQ_List_R16_REV02.xlsm | 900 | 0,9",
+    "20 | Obra_Sales_BoQ_List_R15_REV01.xlsm | 660 | 0,66"
+  ]);
+  assert.strictEqual(res.notes.length, 1);
+  assert.ok(res.notes[0].startsWith("A lista Obra_Sales_BoQ_List_R16_REV02.xlsm está em 2 revisões"), res.notes[0]);
+});
+
+test("a chave de um item é a mesma do planilha.go (boq_test.go, TestChaveDaListaBoQ)", () => {
+  const rev3 = "261112_172018C.Santos_Sales_BoQ_List_R15_REV03.xlsm";
+  const key = (doc, item, origin) => CBA.rowKey({ "Sales Doc.": doc, Item: item, "Arquivo Origem": origin });
+  assert.strictEqual(key(null, 10, rev3), "boq:261112_172018c.santos_sales_boq_list|10");
+  assert.strictEqual(key("", "010", "Y:\\Listas\\261112_172018C.Santos_Sales_BoQ_List_R16 Rev04.xlsm"), "boq:261112_172018c.santos_sales_boq_list|10");
+  assert.strictEqual(key("0005940235", 10, rev3), "5940235|10");
+  assert.strictEqual(key(null, 10, ""), "|10");
+  assert.strictEqual(key(null, null, rev3), "");
+  assert.strictEqual(CBA.boqRev("x_REV04.xlsm"), 4);
+  assert.strictEqual(CBA.boqRev("x_R15.xlsm"), 0);
+});
+
+console.log(`\n${passed} ok, ${failed} com falha`);
+process.exit(failed ? 1 : 0);

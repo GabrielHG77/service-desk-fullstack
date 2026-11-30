@@ -8,10 +8,11 @@ const DEFAULT_COLUMNS = [
   "AT_MCP2_CTR_CRD_TYP", "AT_MCP2_PIT_M", "AT_MCP2_RD_POW_M", "AT_MCP2_MOT_POW_M",
   "AT_MCP2_FKT_ANG", "AT_MCP2_GEA_01_RAT", "AT_MCP2_BTF_LEN_M",
   "AT_MCP2_RD_VOT", "CC_VBAP_MATNR", "AT_MCP2_RD_INT_TYP", "AT_MCP2_SEN_SPLR_01",
-  "AT_MCP2_BLT_TYP", "CC_VBAP_KWMENG", "AT_MCP2_MOD_LEN_M"
+  "AT_MCP2_BLT_TYP", "CC_VBAP_KWMENG", "AT_MCP2_MOD_LEN_M", "Length"
 ];
-const BASE_COLS = ["Sales Doc.", "Item", "Created On", "Arquivo Origem", "SOrg.", "Material", "Order Quantity"];
-const NUM_COLS = new Set(["Sales Doc.", "Item", "Order Quantity"]);
+// Length não vem dos arquivos: é AT_MCP2_MOD_LEN_M × Order Quantity ÷ 1000, a conta que o Power BI fazia (lengthOf).
+const BASE_COLS = ["Sales Doc.", "Item", "Created On", "Arquivo Origem", "SOrg.", "Material", "Order Quantity", "Length"];
+const NUM_COLS = new Set(["Sales Doc.", "Item", "Order Quantity", "Length"]);
 // As colunas da aba Data que a consolidação lê. sheet.go tem a mesma lista (sourceColumns) e só manda essas.
 const SRC = {
   salesDoc: "Sales Doc.", item: "Item", createdOn: "Created On", sorg: "SOrg.", material: "Material",
@@ -35,6 +36,12 @@ const ALIASES = {
 function canon(name) {
   const s = String(name ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
   return ALIASES[s] || s;
+}
+
+// A lista de colunas dos ajustes, com Length no fim se ela não estiver: os dois tipos de arquivo sempre a gravam.
+function listColumns(s) {
+  const cols = s.columns || [];
+  return cols.some((c) => canon(c) === "length") ? cols.slice() : [...cols, "Length"];
 }
 
 function defaultSettings() {
@@ -118,6 +125,47 @@ function serialToText(n) {
   const d = new Date(EPOCH + n * 86400000);
   const p = (x) => String(x).padStart(2, "0");
   return p(d.getUTCDate()) + "/" + p(d.getUTCMonth() + 1) + "/" + d.getUTCFullYear();
+}
+
+// ---------- chave de um item ----------
+
+// Chave de um item na planilha, igual ao planilha.go (itemKey): "0005940235", 5940235 e "5940235" são o mesmo pedido.
+function keyPart(v) {
+  if (v == null) return "";
+  const s = String(v).trim();
+  if (!s) return "";
+  const n = Number(s.replace(",", "."));
+  if (Number.isFinite(n) && Number.isInteger(n) && Math.abs(n) < 1e15) return String(n);
+  return s.replace(/^0+/, "");
+}
+
+const REV_TOKEN = /^(rev|r)\.?(\d+)$/i;
+const fileBase = (name) => String(name ?? "").trim().split(/[\\/]/).filter(Boolean).pop() || "";
+
+// A lista BoQ de um nome de arquivo, sem pasta, extensão e revisões (REV03, R15), em minúsculas: o que não muda de
+// uma revisão da lista para a seguinte. Igual ao boqList do planilha.go.
+function boqList(name) {
+  const base = fileBase(name).replace(/\.(xlsm|xlsx)$/i, "");
+  return base.split(/[_ -]+/).filter((t) => t && !REV_TOKEN.test(t)).map((t) => t.toLowerCase()).join("_");
+}
+
+// O número da revisão no nome (o 3 de REV03), ou 0.
+function boqRev(name) {
+  for (const t of fileBase(name).replace(/\.(xlsm|xlsx)$/i, "").split(/[_ -]+/)) {
+    const m = t.match(/^rev\.?(\d+)$/i);
+    if (m) return Number(m[1]);
+  }
+  return 0;
+}
+
+// Sales Doc. + Item. Uma lista BoQ sem o número do pedido fica com a lista no lugar dele, então a REV04 é o mesmo
+// item que a REV03.
+function rowKey(r) {
+  let d = keyPart(r["Sales Doc."]);
+  const i = keyPart(r.Item);
+  if (!d && !i) return "";
+  if (!d && i) { const list = boqList(r["Arquivo Origem"]); if (list) d = "boq:" + list; }
+  return d + "|" + i;
 }
 
 // ---------- leitura do Excel ----------
@@ -211,8 +259,11 @@ function processSheet(t, fileName, date1904, opt) {
   const missing = ["salesDoc", "item", "charNo"].filter((k) => ix[k] < 0).map((k) => SRC[k]);
   if (ix.charVal < 0 && ix.valFrom < 0) missing.push("Characteristic Value ou Val from");
   if (missing.length) throw userErr("Faltam colunas na aba: " + missing.join(", ") + ".");
-  const optional = ["createdOn", "sorg", "material", "qty", "charVal", "valFrom"].filter((k) => ix[k] < 0).map((k) => SRC[k]);
+  const optional = ["material", "charVal", "valFrom"].filter((k) => ix[k] < 0).map((k) => SRC[k]);
   if (optional.length) msgs.push({ level: "warn", text: "Colunas não encontradas (ficam em branco): " + optional.join(", ") + "." });
+  // Sem Created On, SOrg. ou Order Quantity (exportações só com Sales Doc., Item, Material e as características),
+  // os valores vêm das características do SAP que os trazem; ver fromCharacteristics.
+  const derived = ["createdOn", "sorg", "qty"].filter((k) => ix[k] < 0);
 
   const { codes, strs, nums } = t;
   const w = head.length;
@@ -300,21 +351,235 @@ function processSheet(t, fileName, date1904, opt) {
       : `${n} ${repeats === 1 ? "valor ficou" : "valores ficaram"} de fora: a mesma característica vem mais de uma vez no mesmo item, com valores diferentes, e fica o primeiro (a consulta do Power Query fazia igual).${ex} Para ver todos os valores, mude em Ajustes > Característica repetida.` });
   }
   if (!groups.size) msgs.push({ level: "warn", text: 'Nenhuma linha com "Internal char no." preenchido.' });
-  return { rows: [...groups.values()], chars, msgs };
+  const rows = [...groups.values()];
+  if (derived.length && rows.length) {
+    const none = fromCharacteristics(rows, derived, dec);
+    const names = derived.map((k) => SRC[k]);
+    const left = derived.filter((k) => none[k]).map((k) => `${none[k].toLocaleString("pt-BR")} sem ${SRC[k]}`);
+    msgs.push({ level: "info", text: `O arquivo não tem ${names.length === 1 ? "a coluna" : "as colunas"} ${names.join(", ")}: ${names.length === 1 ? "o valor veio" : "os valores vieram"} das características do SAP (data e organização de vendas do pedido, quantidade do item).` +
+      (left.length ? ` Ficaram em branco os itens sem essas características no SAP: ${left.join(", ")}.` : "") });
+  }
+  return { rows, chars, msgs };
 }
 
-// Junta todos os arquivos e aplica a ordem de colunas (Combinado + Reordered Columns).
+// Onde estão, nas características, os dados das colunas que algumas exportações não trazem. A data e a organização
+// de vendas são do pedido (VBAK): valem para todos os itens do mesmo Sales Doc. Conferido com os meses que têm as
+// colunas: SOrg. e Order Quantity iguais em todos os itens; Created On igual em 99%, fora itens incluídos no pedido
+// depois, quando o SAP não traz a data do pedido.
+const FROM_CHARS = {
+  createdOn: { order: ["CC_VBAK_ERDAT", "CC_VBAK_AUDAT"], items: ["CC_VBAP_ERDAT", "RD_MOD_REF_VBAP_ERDAT"] },
+  sorg: { order: ["CC_VBAK_VKORG", "RD_MOD_REF_VBAK_VKORG"] },
+  qty: { item: ["CC_VBAP_KWMENG", "RD_VBAP_KWMENG", "RD_MOD_REF_VBAP_KWMENG", "RD_MOD_NREF_VBAP_KWMENG"] }
+};
+
+// "20260629" (como o SAP grava ERDAT) ou uma data escrita, como número de data do Excel.
+function ymdSerial(v) {
+  if (v == null || v === "") return null;
+  let s = String(v).trim();
+  // Como texto, o SAP às vezes manda o número em notação científica: "2,0260810000000000E+07".
+  if (/^-?\d+([.,]\d+)?e[+-]?\d+$/i.test(s)) { const n = parseNum(s, ","); if (n != null) s = String(Math.round(n)); }
+  const m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  const n = m ? ymdToSerial(+m[1], +m[2], +m[3]) : toSerial(s, false);
+  return n == null ? null : n;
+}
+
+// Preenche Created On, SOrg. e Order Quantity (os que faltam, em keys) a partir das características de cada item:
+// primeiro as do próprio item, depois as de outro item do mesmo pedido; a data, por último, a do item mais antigo
+// do pedido, e a organização de vendas, a mais comum do arquivo. Devolve quantos itens ficaram sem cada uma.
+function fromCharacteristics(rows, keys, dec) {
+  const first = (g, codes) => { for (const c of codes) { const v = g.c.get(c); if (v) return v; } return null; };
+  const orders = new Map();
+  for (const g of rows) {
+    const k = String(g["Sales Doc."]);
+    if (!orders.has(k)) orders.set(k, []);
+    orders.get(k).push(g);
+  }
+  const ofOrder = (g, codes) => first(g, codes) ?? orders.get(String(g["Sales Doc."])).map((o) => first(o, codes)).find(Boolean) ?? null;
+  const none = { createdOn: 0, sorg: 0, qty: 0 };
+  let common = null;
+  if (keys.includes("sorg")) {
+    const count = new Map();
+    for (const g of rows) { const v = first(g, FROM_CHARS.sorg.order); if (v) count.set(v, (count.get(v) || 0) + 1); }
+    for (const [v, n] of count) if (common === null || n > count.get(common)) common = v;
+  }
+  for (const g of rows) {
+    if (keys.includes("createdOn")) {
+      let co = null;
+      for (const code of FROM_CHARS.createdOn.order) if (co == null) co = ymdSerial(ofOrder(g, [code]));
+      if (co == null) {
+        for (const o of orders.get(String(g["Sales Doc."]))) {
+          const d = ymdSerial(first(o, FROM_CHARS.createdOn.items));
+          if (d != null && (co == null || d < co)) co = d;
+        }
+      }
+      g["Created On"] = co;
+      if (co == null) none.createdOn++;
+    }
+    if (keys.includes("sorg")) {
+      g["SOrg."] = ofOrder(g, FROM_CHARS.sorg.order) ?? common;
+      if (g["SOrg."] == null) none.sorg++;
+    }
+    if (keys.includes("qty")) {
+      const q = first(g, FROM_CHARS.qty.item);
+      g["Order Quantity"] = q == null ? null : qtyOf(q, dec);
+      if (g["Order Quantity"] == null) none.qty++;
+    }
+  }
+  return none;
+}
+
+// ---------- listas BoQ (Sales BoQ List .xlsm) ----------
+// A lista já vem organizada, um item por linha: só é preciso achar as colunas pelo nome (a linha do cabeçalho tem
+// "SAP POS Number") e os dados do pedido no alto da aba (o valor fica na célula à direita do nome).
+
+const BOQ_SHEET = "BoQ";
+const BOQ_BASE = { item: "SAP POS Number", material: "SAP Material Number", qty: "Qty of Modules" };
+// Característica do SAP <- coluna da lista; x1000 nas potências, que a lista dá em kW e o SAP em W (0,035 -> 35).
+const BOQ_CHARS = [
+  ["AT_MCP2_CTR_CRD_TYP", "Control Card Abbreviation"],
+  ["AT_MCP2_PIT_M", "Pitch (P)"],
+  ["AT_MCP2_RD_POW_M", "Motor Power (Main Drive)", 1000],
+  ["AT_MCP2_MOT_POW_M", "Motor Power (Motor Type 2)", 1000],
+  ["AT_MCP2_FKT_ANG", "Function Angle"],
+  ["AT_MCP2_GEA_01_RAT", "Gear Ratio (Main Drive)"],
+  ["AT_MCP2_BTF_LEN_M", "Between Frames (BF)"],
+  ["AT_MCP2_RD_VOT", "Motor Voltage (Main Drive)"],
+  ["CC_VBAP_MATNR", BOQ_BASE.material],
+  ["AT_MCP2_RD_INT_TYP", "Electrical Interfaces"],
+  ["AT_MCP2_SEN_SPLR_01", "Sensor Supplier"],
+  ["AT_MCP2_BLT_TYP", "Belt Type"],
+  ["CC_VBAP_KWMENG", BOQ_BASE.qty],
+  ["AT_MCP2_MOD_LEN_M", "Module Length (ML)"]
+];
+// Nome de coluna ou rótulo como é comparado: sem unidade entre colchetes, sem ":", espaços simples, minúsculas.
+const boqName = (v) => String(v ?? "").replace(/\[[^\]]*\]|:/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+
+// rows: a aba como o programa manda (grid.go), uma lista por linha a partir da linha 1.
+function processBoq(grid, fileName, opt) {
+  const dec = opt.decimal;
+  const msgs = [];
+  const rows = grid.rows || [];
+  const headAt = rows.findIndex((r, i) => i < 40 && (r || []).some((v) => boqName(v) === boqName(BOQ_BASE.item)));
+  if (headAt < 0) throw userErr(`A aba ${grid.sheet || BOQ_SHEET} não tem a coluna "${BOQ_BASE.item}" nas primeiras linhas. Não parece uma lista BoQ.`);
+  const head = rows[headAt].map(boqName);
+  const col = (name) => {
+    const n = boqName(name);
+    const exact = head.indexOf(n);
+    return exact >= 0 ? exact : head.findIndex((h) => h.startsWith(n + " ") || h.startsWith(n + "("));
+  };
+  // O valor de um rótulo do alto da aba: a célula à direita dele.
+  const top = (...labels) => {
+    for (let i = 0; i < headAt; i++) {
+      const r = rows[i] || [];
+      for (let j = 0; j < r.length; j++) {
+        const h = boqName(r[j]);
+        if (h && labels.some((l) => h === l || h.startsWith(l + " "))) {
+          const v = r[j + 1];
+          if (!blank(v)) return v;
+        }
+      }
+    }
+    return null;
+  };
+  const dateOf = (v) => {
+    if (blank(v)) return null;
+    const n = toSerial(v, !!grid.date1904);
+    return n == null ? null : n;
+  };
+  let created = dateOf(top("order date"));
+  if (created === null) {
+    const updated = dateOf(top("updated"));
+    if (updated !== null) {
+      created = updated;
+      msgs.push({ level: "warn", text: `Sem a data em "Order Date" (célula ao lado, na coluna M): Created On ficou com a data de "Updated" (${serialToText(updated)}).` });
+    } else {
+      msgs.push({ level: "warn", text: 'Sem data em "Order Date" nem em "Updated": Created On ficou em branco.' });
+    }
+  }
+  const doc = keyNum(top("su order no") ?? top("ordernumber"), dec);
+  if (doc == null) msgs.push({ level: "info", text: "Sem o número do pedido (SU Order No ou Ordernumber): Sales Doc. fica em branco, e cada item é reconhecido pela lista (o nome do arquivo sem a revisão) e pelo SAP POS Number." });
+
+  const cItem = col(BOQ_BASE.item), cMat = col(BOQ_BASE.material), cQty = col(BOQ_BASE.qty);
+  const chars = BOQ_CHARS.map(([code, name, mult]) => ({ code, at: col(name), mult }));
+  const missing = [[BOQ_BASE.material, cMat], [BOQ_BASE.qty, cQty], ...BOQ_CHARS.map(([, name], i) => [name, chars[i].at])]
+    .filter(([, at]) => at < 0).map(([name]) => name);
+  if (missing.length) msgs.push({ level: "warn", text: "Colunas não encontradas na lista (ficam em branco): " + [...new Set(missing)].join(", ") + "." });
+
+  const rev = boqRev(fileName);
+  const out = [];
+  const used = new Set();
+  for (let i = headAt + 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const item = keyNum(r[cItem], dec);
+    if (item == null) continue;
+    const g = { "Sales Doc.": doc, "Item": item, "Created On": created, "Arquivo Origem": fileName, "SOrg.": null,
+      "Material": cMat < 0 ? null : textOf(r[cMat], dec), "Order Quantity": cQty < 0 ? null : qtyOf(r[cQty], dec), c: new Map(), rev };
+    for (const ch of chars) {
+      if (ch.at < 0 || blank(r[ch.at])) continue;
+      let v = r[ch.at];
+      if (ch.mult) { const n = parseNum(v, dec); if (n != null) v = n * ch.mult; }
+      g.c.set(ch.code, textOf(v, dec));
+      used.add(ch.code);
+    }
+    out.push(g);
+  }
+  if (!out.length) msgs.push({ level: "warn", text: `Nenhuma linha com "${BOQ_BASE.item}" preenchido.` });
+  return { rows: out, chars: chars.map((c) => c.code).filter((c) => used.has(c)), msgs };
+}
+
+// Length em metros: o comprimento do módulo (mm) × a quantidade ÷ 1000, como a coluna do Power BI. Sem um dos
+// dois, fica em branco.
+function lengthOf(r, dec) {
+  const ml = parseNum(r.c.get("AT_MCP2_MOD_LEN_M"), dec);
+  let q = parseNum(r["Order Quantity"], dec);
+  if (q == null) q = parseNum(r.c.get("CC_VBAP_KWMENG"), dec);
+  return ml == null || q == null ? null : Number((ml * q / 1000).toPrecision(12));
+}
+
+// Junta todos os arquivos e aplica a ordem de colunas (Combinado + Reordered Columns). Um item (rowKey) fica numa
+// linha só: se veio em mais de um arquivo, vale a linha da revisão mais nova da lista BoQ (no SAP, a primeira), e o
+// que ela não tem vem das outras.
 function combine(parts, s) {
-  const rows = parts.flatMap((p) => p.rows);
+  const rows = [];
+  const at = new Map();
+  const isBlank = (v) => v == null || v === "";
+  let merged = 0;
+  const revisions = new Map(); // lista BoQ -> arquivos
+  for (const p of parts) for (const r of p.rows) {
+    const k = rowKey(r);
+    if (r.rev !== undefined) {
+      const list = boqList(r["Arquivo Origem"]);
+      if (!revisions.has(list)) revisions.set(list, new Set());
+      revisions.get(list).add(r["Arquivo Origem"]);
+    }
+    const i = k ? at.get(k) : undefined;
+    if (i === undefined) { if (k) at.set(k, rows.length); rows.push(r); continue; }
+    // Revisões de uma lista BoQ têm a sua própria nota, abaixo.
+    if (r.rev === undefined || rows[i]["Arquivo Origem"] === r["Arquivo Origem"]) merged++;
+    let win = rows[i], lose = r;
+    if ((r.rev || 0) > (win.rev || 0)) { win = r; lose = rows[i]; rows[i] = r; }
+    for (const c of BASE_COLS) if (isBlank(win[c]) && !isBlank(lose[c])) win[c] = lose[c];
+    for (const [c, v] of lose.c) if (isBlank(win.c.get(c)) && !isBlank(v)) win.c.set(c, v);
+  }
+  for (const r of rows) r["Length"] = lengthOf(r, s.decimal);
+
   const charOrder = [];
   const seen = new Set();
   for (const p of parts) for (const c of p.chars) if (!seen.has(c)) { seen.add(c); charOrder.push(c); }
   const existing = new Set([...BASE_COLS, ...charOrder]);
-  const listed = new Set(s.columns);
-  const cols = s.columns.filter((c) => existing.has(c));
+  const list = listColumns(s);
+  const listed = new Set(list);
+  const cols = list.filter((c) => existing.has(c));
   const extras = charOrder.filter((c) => !listed.has(c) && !BASE_COLS.includes(c));
   if (s.extras) cols.push(...extras);
-  return { cols, rows, extras };
+  const notes = [];
+  if (merged) notes.push(`${merged.toLocaleString("pt-BR")} ${merged === 1 ? "linha era de um item que já veio" : "linhas eram de itens que já vieram"} em outra linha ou outro arquivo (mesmo Sales Doc. e Item) e ${merged === 1 ? "foi juntada" : "foram juntadas"} a ela: cada item fica numa linha só, e o que uma linha não tinha veio da outra.`);
+  for (const files of revisions.values()) {
+    if (files.size < 2) continue;
+    const names = [...files].sort((a, b) => boqRev(b) - boqRev(a));
+    notes.push(`A lista ${names[0]} está em ${files.size} revisões na pasta. Vale a mais nova (${names[0]}); as outras (${names.slice(1).join(", ")}) só completam o que ela não tem.`);
+  }
+  return { cols, rows, extras, notes };
 }
 
 const cellValue = (row, col) => (BASE_COLS.includes(col) ? row[col] : row.c.get(col)) ?? null;
@@ -390,6 +655,28 @@ const SAMPLE_FILES = [
   { rel: "fevereiro/~$Pedidos_2026-02.xlsx", temp: true }
 ];
 
+// Duas revisões de uma lista BoQ inventada, como o programa manda a aba (linha 1 em diante).
+const sampleBoq = (date, rows) => [
+  [null, null, null, null, null, "Updated", 46261],
+  ["Offer-Number / Opportunity ID", null, "Opportunity ID Revision", null, "Ordernumber:", null, "Customer:", null, null, null, "Incoterm:", "Order Date:", date],
+  ["Layout-Drawing-Number:", null, null, null, null, null, null, null, null, null, null, "Delivery Date:", null, null, "SU Order No: führende SAP-Nr.:"],
+  [],
+  ["Layout Position Number", "SAP POS Number", "SAP Material Number", "Area Code", "Product Code", "Qty of Modules", "System Type", "Conveyor Type", "Module Length (ML)", "Zone Length (ZL)", "Qty of Zones", "Pitch (P)", "Between Frames (BF)", "Belt Type", "Function Angle", "Motor Power (Main Drive)", "Motor Voltage (Main Drive)", "Gear Ratio (Main Drive)", "Motor Power (Motor Type 2)", "Control Card Abbreviation", "Electrical Interfaces", "Sensor Supplier"],
+  [null, null, null, null, null, null, null, null, " [mm]", " [mm]", null, " [mm]", " [mm]", null, " [°]", " [kW]", "[V]", null, "[kW]"],
+  ...rows
+];
+const SAMPLE_BOQ = [
+  { rel: "Projeto_Exemplo_Sales_BoQ_List_R15_REV01.xlsm", grid: sampleBoq("05/10/2026", [
+    ["CC-0100", 10, "AT-RM8310-E2", null, null, 1, "R24V", "Straight", 780, null, null, 60, 420, "PolyV", null, 0.035, 24, 42, null, "MC", "AI", "Sick"],
+    ["CC-0110", 20, "AT-RM8340-E1", null, null, 2, "R24V", "Skewed", 1110, null, null, 60, 420, "ORing", 15.2, 0.035, 24, 42, null, "", "AI", "Sick"]
+  ]) },
+  { rel: "Projeto_Exemplo_Sales_BoQ_List_R15_REV02.xlsm", grid: sampleBoq("05/10/2026", [
+    ["CC-0100", 10, "AT-RM8310-E2", null, null, 1, "R24V", "Straight", 900, null, null, 60, 420, "PolyV", null, 0.035, 24, 42, null, "MC", "AI", "Sick"],
+    ["CC-0110", 20, "AT-RM8340-E1", null, null, 2, "R24V", "Skewed", 1110, null, null, 60, 420, "ORing", 15.2, 0.035, 24, 42, null, "MC", "AI", "Sick"],
+    ["SUP-01", 30, "1111807", null, null, 12, "Support", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+  ]) }
+];
+
 function sampleBytes(XLSX, aoa) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Data");
@@ -397,9 +684,9 @@ function sampleBytes(XLSX, aoa) {
 }
 
 const api = {
-  DEFAULT_COLUMNS, BASE_COLS, NUM_COLS, SAMPLE_FILES, defaultSettings, canon,
-  fmtNum, parseNum, toSerial, serialToText, readWorkbook, readError, tableFromAoa, decodeTable, processSheet, combine,
-  cellValue, displayValue, exportTable, delimited, sampleBytes
+  DEFAULT_COLUMNS, BASE_COLS, NUM_COLS, SAMPLE_FILES, SAMPLE_BOQ, BOQ_SHEET, defaultSettings, canon, listColumns,
+  fmtNum, parseNum, toSerial, serialToText, readWorkbook, readError, tableFromAoa, decodeTable, processSheet, processBoq,
+  combine, lengthOf, keyPart, rowKey, boqList, boqRev, cellValue, displayValue, exportTable, delimited, sampleBytes
 };
 root.CBA = api;
 if (typeof module === "object" && module.exports) module.exports = api;

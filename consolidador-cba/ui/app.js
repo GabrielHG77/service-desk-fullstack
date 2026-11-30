@@ -40,19 +40,31 @@ function today() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-// Chave de um item na planilha, igual ao planilha.go: "0005940235", 5940235 e "5940235" são o mesmo pedido.
-function keyPart(v) {
-  if (v == null) return "";
-  const s = String(v).trim();
-  if (!s) return "";
-  const n = Number(s.replace(",", "."));
-  if (Number.isFinite(n) && Number.isInteger(n) && Math.abs(n) < 1e15) return String(n);
-  return s.replace(/^0+/, "");
+// Chave de um item na planilha (Sales Doc. + Item, ou a lista BoQ + Item), igual ao planilha.go.
+const rowKey = (r) => CBA.rowKey(r);
+// Arquivo Origem de uma linha da planilha que veio de uma lista BoQ (Sales BoQ List).
+const fromBoq = (origin) => /boq/i.test(origin || "");
+// O SAP vale mais que uma lista BoQ, e a revisão mais nova de uma lista mais que a mais velha: com um item que já está
+// na planilha, wins diz se a linha r passa por cima do que veio de origin; keeps, se só pode completar (mesmo no Regravar).
+function wins(r, origin) {
+  if (!fromBoq(origin)) return false;
+  if (r.rev === undefined) return true;
+  const o = r["Arquivo Origem"];
+  return CBA.boqList(o) === CBA.boqList(origin) && CBA.boqRev(o) > CBA.boqRev(origin);
 }
-function rowKey(r) {
-  const d = keyPart(r["Sales Doc."]), i = keyPart(r.Item);
-  return d || i ? d + "|" + i : "";
+function keeps(r, origin) {
+  if (r.rev === undefined) return false;
+  if (!fromBoq(origin)) return true;
+  const o = r["Arquivo Origem"];
+  return CBA.boqList(o) === CBA.boqList(origin) && CBA.boqRev(o) < CBA.boqRev(origin);
 }
+// Os dois tipos de leitura: a aba Data do SAP (pivot das características) e as listas BoQ, já organizadas.
+const KINDS = {
+  sap: { label: "SAP", folderHint: "Escolha a pasta DadosCBA.", placeholder: "Y:\\BR10\\…\\Dashboard\\2026\\DadosCBA",
+    intro: "Selecione a pasta <b>DadosCBA</b>. O app lê a aba Data de cada Excel, transforma as características em colunas e junta tudo em uma tabela. Da próxima vez ele já abre nessa pasta." },
+  boq: { label: "BoQ", folderHint: "Escolha a pasta das listas BoQ.", placeholder: "Y:\\…\\Sales BoQ List",
+    intro: "Selecione a pasta com as <b>listas BoQ</b> (Sales BoQ List .xlsm). O app lê a aba BoQ de cada lista, que já vem organizada, um item por linha, e a data do alto da aba. Da próxima vez ele já abre nessa pasta." }
+};
 
 // Ícones no estilo SF Symbols.
 const ICON = {
@@ -139,8 +151,13 @@ class NativeBridge {
   }
   config() { return this.json("GET", "/api/config"); }
   saveConfig(c) { return this.json("PUT", "/api/config", c); }
-  async pickFolder() { const r = await this.json("POST", "/api/pick-folder"); return r.cancelled ? null : r.path; }
-  scan(path) { return this.json("GET", "/api/scan?path=" + encodeURIComponent(path)); }
+  async pickFolder(kind) { const r = await this.json("POST", "/api/pick-folder?kind=" + kind); return r.cancelled ? null : r.path; }
+  scan(path, kind) { return this.json("GET", `/api/scan?kind=${kind}&path=${encodeURIComponent(path)}`); }
+  // A aba inteira, linha por linha (grid.go), para as listas BoQ; ou o problema do arquivo.
+  async grid(id, sheet) {
+    const r = await this.json("GET", `/api/grid?id=${encodeURIComponent(id)}&sheet=${encodeURIComponent(sheet)}`);
+    return r.problem ? { error: r.problem } : { grid: r };
+  }
   // A aba já lida pelo programa, só com as colunas que a consolidação usa (ver sheet.go); ou o problema do arquivo.
   async sheet(id, sheet) {
     const res = await this.call("GET", `/api/sheet?id=${encodeURIComponent(id)}&sheet=${encodeURIComponent(sheet)}`);
@@ -164,18 +181,22 @@ class NativeBridge {
 
 // Duas fontes com o mesmo formato, como um repositório com uma implementação real e uma de exemplo (a "preview").
 class FolderSource {
-  constructor(native, path) { this.kind = "folder"; this.native = native; this.path = path; }
-  list() { return this.native.scan(this.path); }
-  load(file, sheet) { return this.native.sheet(file.id, sheet); }
+  constructor(native, path, kind) { this.native = native; this.path = path; this.kind = kind; }
+  list() { return this.native.scan(this.path, this.kind); }
+  load(file, sheet) { return this.kind === "boq" ? this.native.grid(file.id, CBA.BOQ_SHEET) : this.native.sheet(file.id, sheet); }
 }
 
 class SampleSource {
-  constructor() { this.kind = "sample"; }
+  constructor(kind) { this.kind = kind; this.files = kind === "boq" ? CBA.SAMPLE_BOQ : CBA.SAMPLE_FILES; }
   async list() {
-    const files = CBA.SAMPLE_FILES.map((s, i) => ({ id: "s" + (i + 1), rel: s.rel, name: baseName(s.rel), size: 0, modified: 0, temp: !!s.temp }));
+    const files = this.files.map((s, i) => ({ id: "s" + (i + 1), rel: s.rel, name: baseName(s.rel), size: 0, modified: 0, temp: !!s.temp }));
     return { folder: "", files, other: 0, truncated: false };
   }
-  async load(file, sheet) { return CBA.readWorkbook(XLSX, CBA.sampleBytes(XLSX, CBA.SAMPLE_FILES.find((s) => s.rel === file.rel).aoa), sheet); }
+  async load(file, sheet) {
+    const f = this.files.find((s) => s.rel === file.rel);
+    if (this.kind === "boq") return { grid: { sheet: CBA.BOQ_SHEET, date1904: false, rows: f.grid } };
+    return CBA.readWorkbook(XLSX, CBA.sampleBytes(XLSX, f.aoa), sheet);
+  }
 }
 
 // ---------- view model ----------
@@ -188,6 +209,8 @@ class AppModel {
     this.run = 0;
     this.phase = "start";      // start | empty | failed | ready
     this.mode = "none";        // none | folder | sample
+    this.kind = "sap";         // sap | boq: a aba Data do SAP ou as listas BoQ, cada uma com a sua pasta
+    this.folders = { sap: "", boq: "" };
     this.folder = "";
     this.failure = "";
     this.files = [];
@@ -208,7 +231,7 @@ class AppModel {
     this.planilha = null;      // { path, exists, rows, keys: Map "doc|item" -> arquivo, error }
     this.show = "all";         // all | new | saved: filtro da tabela
     this.confirm = null;       // pergunta aberta antes de regravar
-    observable(this, ["phase", "mode", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
+    observable(this, ["phase", "mode", "kind", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
       "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm"]);
   }
 
@@ -220,14 +243,17 @@ class AppModel {
       this.settings = {
         sheet: c.sheet || d.sheet,
         decimal: c.decimal === "." ? "." : ",",
-        columns: Array.isArray(c.columns) && c.columns.length ? c.columns : d.columns,
+        columns: CBA.listColumns({ columns: Array.isArray(c.columns) && c.columns.length ? c.columns : d.columns }),
         extras: !!c.extras,
         repeated: c.repeated === "all" ? "all" : "first",
         backup: c.backup !== false,
-        theme: themeOf(c.theme)
+        theme: themeOf(c.theme),
+        kind: c.kind === "boq" ? "boq" : "sap"
       };
+      this.kind = this.settings.kind;
+      this.folders = { sap: c.folder || "", boq: c.boqFolder || "" };
       await this.loadPlanilha();
-      if (c.folder) return this.openFolder(c.folder);
+      if (this.folders[this.kind]) return this.openFolder(this.folders[this.kind]);
     } catch (err) {
       this.notify(err.message, "error");
     }
@@ -236,7 +262,7 @@ class AppModel {
 
   async chooseFolder() {
     try {
-      const path = await this.native.pickFolder();
+      const path = await this.native.pickFolder(this.kind);
       if (path) await this.openFolder(path);
     } catch (err) {
       this.notify(err.message, "error");
@@ -244,15 +270,40 @@ class AppModel {
   }
 
   async openFolder(path) {
-    this.source = new FolderSource(this.native, path);
+    this.source = new FolderSource(this.native, path, this.kind);
     this.mode = "folder";
     this.folder = path;
+    this.folders = { ...this.folders, [this.kind]: path };
     this.selection = null;
     await this.refresh();
   }
 
+  // Troca entre a leitura do SAP e a das listas BoQ: cada uma abre a sua pasta, e a planilha é a mesma.
+  async switchKind(kind) {
+    if (kind === this.kind || !KINDS[kind]) return;
+    this.run++; // a leitura da outra aba, se estiver no meio, para
+    this.kind = kind;
+    this.settings = { ...this.settings, kind };
+    this.native.saveConfig(this.settings).catch((err) => this.notify(err.message, "error"));
+    this.source = null;
+    this.busy = false;
+    this.progress = "";
+    this.files = [];
+    this.result = null;
+    this.selection = null;
+    this.anchor = null;
+    this.search = "";
+    this.sort = null;
+    this.show = "all";
+    const path = this.folders[kind];
+    if (path) return this.openFolder(path);
+    this.mode = "none";
+    this.folder = "";
+    this.phase = "empty";
+  }
+
   async showSample() {
-    this.source = new SampleSource();
+    this.source = new SampleSource(this.kind);
     this.mode = "sample";
     this.folder = "";
     this.selection = null;
@@ -292,7 +343,8 @@ class AppModel {
     const s = this.settings;
     const files = this.files.map((f) => ({ ...f }));
     const todo = files.filter((f) => !f.temp);
-    const keyOf = (f) => [this.mode, f.rel, f.size, f.modified, s.sheet].join("\u0000");
+    const kind = this.kind;
+    const keyOf = (f) => [kind, this.mode, f.rel, f.size, f.modified, kind === "boq" ? CBA.BOQ_SHEET : s.sheet].join("\u0000");
     const done = new Array(todo.length); // por arquivo, na ordem da pasta: { part, msgs }
     this.busy = true;
     const settle = (i, data) => {
@@ -303,7 +355,7 @@ class AppModel {
       };
       if (data.error) return fail(data.error);
       try {
-        const p = CBA.processSheet(data.table, f.name, data.date1904, s);
+        const p = kind === "boq" ? CBA.processBoq(data.grid, f.name, s) : CBA.processSheet(data.table, f.name, data.date1904, s);
         for (const r of p.rows) r.file = f.rel;
         if (data.note) p.msgs.unshift({ level: "info", text: data.note });
         f.status = p.msgs.some((m) => m.level === "warn") ? "warn" : "ok";
@@ -366,6 +418,8 @@ class AppModel {
 
     const res = CBA.combine(parts, s);
     res.fileCount = parts.length;
+    res.kind = kind;
+    for (const text of res.notes) msgs.push({ level: "info", text });
     // Os arquivos do SAP trazem centenas de características; a lista de colunas escolhe as que vão para o Excel,
     // como a consulta fazia. Isso é uma nota, não um aviso, e o botão de incluir só aparece quando são poucas.
     const n = res.extras.length;
@@ -384,7 +438,7 @@ class AppModel {
     }
     for (const f of files) if (f.temp) msgs.push({ level: "info", file: f.rel, text: "Ignorado: é o arquivo temporário que o Excel cria enquanto alguém está com o original aberto." });
     if (this.other) msgs.push({ level: "info", text: `${plural(this.other, "arquivo de outro tipo foi ignorado", "arquivos de outros tipos foram ignorados")}. Só entram .xlsx e .xlsm.` });
-    if (this.truncated) msgs.push({ level: "warn", text: "A pasta tem arquivos demais e só uma parte foi lida. Escolha a pasta DadosCBA, não o drive inteiro." });
+    if (this.truncated) msgs.push({ level: "warn", text: `A pasta tem arquivos demais e só uma parte foi lida. ${kind === "boq" ? "Escolha a pasta das listas BoQ" : "Escolha a pasta DadosCBA"}, não o drive inteiro.` });
     res.msgs = msgs;
 
     this.files = files;
@@ -447,7 +501,7 @@ class AppModel {
   pending() {
     const res = this.result, pl = this.planilha;
     if (this.pendKey && this.pendKey[0] === res && this.pendKey[1] === pl) return this.pend;
-    const out = { rows: [], set: new Set(), byFile: new Map(), complete: [] };
+    const out = { rows: [], set: new Set(), byFile: new Map(), complete: [], over: [] };
     if (res && pl && !pl.error) {
       const seen = new Set();
       const inSheet = new Map();
@@ -458,8 +512,10 @@ class AppModel {
         const k = rowKey(r);
         if (!k) continue;
         if (pl.keys.has(k)) {
-          // Todas as linhas do item contam: qualquer valor que a planilha ainda não tem faz o item ser completado.
           if (incomplete.has(k)) continue;
+          // O SAP por cima de uma lista BoQ, ou uma revisão mais nova da lista: o item recebe os valores de agora.
+          if (wins(r, pl.keys.get(k))) { incomplete.add(k); out.over.push(r); continue; }
+          // Todas as linhas do item contam: qualquer valor que a planilha ainda não tem faz o item ser completado.
           const mask = pl.filled.get(k) || "";
           if (res.cols.some((c, j) => hasValue(CBA.cellValue(r, c)) && !filledAt(mask, at[j]))) { incomplete.add(k); out.complete.push(r); }
           continue;
@@ -492,7 +548,7 @@ class AppModel {
     const s = this.settings, res = this.result, pl = this.planilha;
     const inFile = new Set((pl ? pl.header : []).map(CBA.canon));
     const inData = new Set(res ? res.cols : []);
-    let cols = s.columns.filter((c) => inFile.has(CBA.canon(c)) || inData.has(c));
+    let cols = CBA.listColumns(s).filter((c) => inFile.has(CBA.canon(c)) || inData.has(c));
     if (s.extras && res) cols = cols.concat(res.extras.filter((c) => !cols.includes(c)));
     return cols;
   }
@@ -584,7 +640,7 @@ class AppModel {
 
   async gravar(confirmed = false) {
     const p = this.pending();
-    const keys = new Set(p.rows.concat(p.complete).filter((r) => this.picks(r.file)).map(rowKey));
+    const keys = new Set(p.rows.concat(p.complete, p.over).filter((r) => this.picks(r.file)).map(rowKey));
     if (!keys.size || !this.canWrite()) return;
     const pl = this.planilha;
     if (pl.query && !confirmed) {
@@ -601,6 +657,7 @@ class AppModel {
     const done = [];
     if (out.added) done.push(plural(out.added, "item novo gravado", "itens novos gravados"));
     if (out.completed) done.push(plural(out.completed, "item completado", "itens completados"));
+    if (out.updated) done.push(plural(out.updated, "item atualizado", "itens atualizados"));
     this.notify(`${done.join(" e ") || "Nada a gravar"} em ${baseName(out.path)}.${this.unlinkedNote(out)}${out.backup ? ` A versão anterior ficou em ${baseName(out.backup)}.` : ""}`, "saved", out.path);
   }
 
@@ -674,6 +731,7 @@ class AppModel {
     return plural(this.selection.length, "arquivo marcado", "arquivos marcados");
   }
   completeIn(rels) { return this.pending().complete.filter((r) => (rels ? rels.includes(r.file) : true)).length; }
+  overIn(rels) { return this.pending().over.filter((r) => (rels ? rels.includes(r.file) : true)).length; }
   pendingIn(rels) { const b = this.pending().byFile; return (rels || this.selectable()).reduce((n, rel) => n + (b.get(rel) || 0), 0); }
   savedIn(rels) { return this.result ? this.result.rows.filter((r) => (rels ? rels.includes(r.file) : true) && this.isSaved(r)).length : 0; }
 
@@ -682,7 +740,16 @@ class AppModel {
     this.busy = true;
     this.progress = "Gravando na planilha…";
     try {
-      const out = await this.native.gravar({ columns: res.cols, rows: itemValues(res, rows), replace, backup: this.settings.backup });
+      const pl = this.planilha;
+      const over = new Set(), keep = new Set();
+      for (const r of rows) {
+        const k = rowKey(r);
+        if (!k || !pl.keys.has(k)) continue;
+        const origin = pl.keys.get(k);
+        if (keeps(r, origin)) keep.add(k);
+        else if (wins(r, origin)) over.add(k); // também no Regravar: o que só a lista tinha fica
+      }
+      const out = await this.native.gravar({ columns: res.cols, rows: itemValues(res, rows), replace, over: [...over], keep: [...keep], backup: this.settings.backup });
       await this.loadPlanilha();
       return out;
     } catch (err) {
@@ -776,7 +843,7 @@ class AppModel {
 
 function FolderCard(model) {
   const el = $("folder-card");
-  model.observe(["mode", "folder"], () => {
+  model.observe(["mode", "folder", "kind"], () => {
     if (model.mode === "sample") {
       el.innerHTML = `${icon("folder", "sample")}<strong>Exemplo</strong><span class="path">Dados inventados, só para mostrar o resultado.</span>
         <button class="link" type="button" data-action="choose">Escolher pasta…</button>`;
@@ -787,7 +854,7 @@ function FolderCard(model) {
       el.innerHTML = `${icon("folder")}<strong title="${esc(model.folder)}">${esc(name)}</strong><span class="path" title="${esc(model.folder)}">${esc(parent)}</span>
         <button class="link" type="button" data-action="choose">Trocar pasta…</button>`;
     } else {
-      el.innerHTML = `${icon("folder", "tint-gray")}<strong>Nenhuma pasta</strong><span class="path">Escolha a pasta DadosCBA.</span>
+      el.innerHTML = `${icon("folder", "tint-gray")}<strong>Nenhuma pasta</strong><span class="path">${KINDS[model.kind].folderHint}</span>
         <button class="link" type="button" data-action="choose">Escolher pasta…</button>`;
     }
   });
@@ -896,16 +963,20 @@ function Toolbar(model) {
     const primary = $("primary");
     const n = model.pendingIn(model.isAll() ? null : model.selection);
     const m = model.completeIn(model.isAll() ? null : model.selection);
+    const u = model.overIn(model.isAll() ? null : model.selection);
     const pl = model.planilha;
     let label = "Gravar na planilha", action = "gravar", enabled = false, tip = "";
     if (model.mode === "sample") tip = "Os dados de exemplo não são gravados.";
     else if (!pl) { label = "Escolher planilha…"; action = "choose-planilha"; enabled = ready; }
     else if (pl.error) tip = pl.error;
-    else if (n || m) {
-      label = n && m ? `Gravar ${plural(n, "novo", "novos")} e completar ${fmtInt(m)}` : n ? `Gravar ${plural(n, "novo", "novos")}` : `Completar ${plural(m, "item", "itens")}`;
+    else if (n || m || u) {
+      const rest = [m && `completar ${fmtInt(m)}`, u && `atualizar ${fmtInt(u)}`].filter(Boolean).join(" e ");
+      label = n ? `Gravar ${plural(n, "novo", "novos")}${rest ? " e " + rest : ""}`
+        : m && u ? `Completar ${fmtInt(m)} e atualizar ${fmtInt(u)}` : m ? `Completar ${plural(m, "item", "itens")}` : `Atualizar ${plural(u, "item", "itens")}`;
       enabled = hasRows;
       tip = (n ? `Acrescenta na planilha os itens ${model.isAll() ? "" : "dos arquivos marcados "}que ainda não estão nela. ` : "") +
-        (m ? `Nos ${fmtInt(m)} que já estão com colunas em branco, preenche essas células com o valor dos arquivos; o que já tem valor não muda. ` : "") + "(Ctrl+S)";
+        (m ? `Nos ${fmtInt(m)} que já estão com colunas em branco, preenche essas células com o valor dos arquivos; o que já tem valor não muda. ` : "") +
+        (u ? `${plural(u, "item veio", "itens vieram")} de uma lista BoQ ${model.kind === "boq" ? "em revisão mais velha" : "e agora estão no SAP"}: ${u === 1 ? "recebe" : "recebem"} os valores de agora (o SAP vale mais que a lista, e a revisão mais nova mais que a velha). ` : "") + "(Ctrl+S)";
     }
     else if (hasRows) { label = "Planilha em dia"; tip = model.isAll() ? "Todos os itens da pasta já estão na planilha." : "Os itens dos arquivos marcados já estão na planilha."; }
     primary.dataset.action = action;
@@ -931,6 +1002,21 @@ function MoreMenu() {
   btn.addEventListener("click", (ev) => { ev.stopPropagation(); show(menu.hidden); if (!menu.hidden) menu.querySelector("button:not(:disabled)")?.focus(); });
   document.addEventListener("click", () => show(false));
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") show(false); });
+}
+
+// Como um Picker .segmented: SAP (a aba Data, com o pivot) ou BoQ (as listas já organizadas).
+function KindTabs(model) {
+  const el = $("kind-tabs");
+  model.observe(["kind", "busy"], () => {
+    for (const b of el.querySelectorAll("[data-kind]")) b.setAttribute("aria-checked", String(b.dataset.kind === model.kind));
+    const k = KINDS[model.kind];
+    $("empty-intro").innerHTML = k.intro;
+    $("path-input").placeholder = k.placeholder;
+  });
+  el.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-kind]");
+    if (b) model.switchKind(b.dataset.kind);
+  });
 }
 
 function Screens(model) {
@@ -966,7 +1052,8 @@ function Stats(model) {
         const n = model.pendingIn(all ? null : model.selection);
         const saved = model.savedIn(all ? null : model.selection);
         const m = model.completeIn(all ? null : model.selection);
-        const note = [saved ? `${fmtInt(saved)} já na planilha` : "", m ? `${fmtInt(m)} com colunas em branco` : ""].filter(Boolean).join(" · ");
+        const u = model.overIn(all ? null : model.selection);
+        const note = [saved ? `${fmtInt(saved)} já na planilha` : "", m ? `${fmtInt(m)} com colunas em branco` : "", u ? `${fmtInt(u)} para atualizar` : ""].filter(Boolean).join(" · ");
         return stat("Novos para gravar", n ? fmtInt(n) : "Nenhum", n ? "tint-blue" : "", note);
       })() +
       (all ? stat("Arquivos lidos", fmtInt(r.fileCount)) : one ? stat("Situação", situation, sitTint) : stat("Arquivos marcados", `${fmtInt(model.selection.length)} de ${fmtInt(model.selectable().length)}`)) +
@@ -1225,6 +1312,7 @@ function Toast(model) {
 // ---------- montagem ----------
 
 function mount(model) {
+  KindTabs(model);
   FolderCard(model);
   FileList(model);
   Toolbar(model);

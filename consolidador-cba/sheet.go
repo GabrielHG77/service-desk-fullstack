@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -196,20 +195,9 @@ func (t *sheetTable) encode(w io.Writer) error {
 // readDataSheet reads the sheet named want (or, without it, the first sheet with the consolidation's columns).
 // Problems with the file come back as fileProblem; a file that cannot be read (locked, gone) as the system error.
 func readDataSheet(p, want string) (*sheetTable, error) {
-	data, err := os.ReadFile(p)
+	pk, err := openBook(p)
 	if err != nil {
 		return nil, err
-	}
-	// .xlsx and .xlsm are zip ("PK"); with a password Excel saves another format (D0 CF 11 E0).
-	if bytes.HasPrefix(data, []byte{0xd0, 0xcf, 0x11, 0xe0}) {
-		return nil, fileProblem(msgPassword)
-	}
-	if !bytes.HasPrefix(data, []byte("PK")) {
-		return nil, fileProblem(msgCorrupt)
-	}
-	pk, err := packageOf(data)
-	if err != nil {
-		return nil, fileProblem(msgCorrupt)
 	}
 	t, err := readPackage(pk, want)
 	if err != nil {

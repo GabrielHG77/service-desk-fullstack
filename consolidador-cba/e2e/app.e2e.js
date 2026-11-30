@@ -1,0 +1,223 @@
+// Teste de ponta a ponta: o programa (go build, a versão de desenvolvimento de main_other.go) servindo a tela e um
+// Chromium usando o app como a pessoa usa, com arquivos de verdade numa pasta temporária.
+//   node e2e/app.e2e.js            (precisa de Go e do pacote playwright)
+//   KEEP=1 node e2e/app.e2e.js     (não apaga a pasta temporária, para olhar a planilha e a captura de tela)
+"use strict";
+const { chromium } = require("playwright");
+const { execFileSync, spawn } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const XLSX = require(path.join(__dirname, "..", "ui", "xlsx.full.min.js"));
+
+const root = path.join(__dirname, "..");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cba-e2e-"));
+const dir = (name) => { const d = path.join(tmp, name); fs.mkdirSync(d, { recursive: true }); return d; };
+const sapDir = dir("DadosCBA"), boqDir = dir("Listas BoQ"), out = dir("saida");
+const planilha = path.join(out, "Consolidado_CBA.xlsx");
+
+let failed = 0, passed = 0;
+function check(name, ok, detail) {
+  if (ok) { passed++; console.log("ok   " + name); }
+  else { failed++; console.log("FAIL " + name + (detail === undefined ? "" : "\n     " + JSON.stringify(detail))); }
+}
+
+// ---------- arquivos ----------
+
+function book(file, sheets, bookType = "xlsx") {
+  const wb = XLSX.utils.book_new();
+  for (const [name, aoa] of Object.entries(sheets)) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
+  fs.writeFileSync(file, XLSX.write(wb, { bookType, type: "buffer" })); // o pacote da tela não tem acesso ao disco
+}
+
+const HEAD = ["Sales Doc.", "Item", "Created On", "SOrg.", "Material", "Order Quantity", "Internal char no.", "Characteristic Value", "Val from"];
+const item = (doc, it, date, mat, qty, chars) => chars.map(([c, cv, vf]) => [doc, it, date, "BR10", mat, qty, c, cv ?? null, vf ?? null]);
+function sapFiles() {
+  book(path.join(sapDir, "BR10_06.xlsx"), { Data: [HEAD,
+    ...item(4711, 10, 46200, "MCP2-30", 2, [["AT_MCP2_MOD_LEN_M", null, 1000], ["AT_MCP2_PIT_M", null, 60]]),
+    ...item(4711, 20, 46200, "MCP2-35", 1, [["AT_MCP2_MOD_LEN_M", null, 1500], ["AT_MCP2_BLT_TYP", "PolyV"]]),
+    ...item(900, 10, 46205, "AT-RM8310-E2", 1, [["AT_MCP2_MOD_LEN_M", null, 1200], ["AT_MCP2_PIT_M", null, 72]])
+  ] });
+  // Exportação sem Created On, SOrg. e Order Quantity: vêm das características.
+  book(path.join(sapDir, "EXPORT_20260924.xlsx"), { Data: [["Sales Doc.", "Item", "Material", "Internal char no.", "Characteristic Value", "Val from"],
+    [700, 10, "MCP2-30", "CC_VBAK_ERDAT", null, "2,0260814000000000E+07"],
+    [700, 10, "MCP2-30", "CC_VBAK_VKORG", "BR10", null],
+    [700, 10, "MCP2-30", "CC_VBAP_KWMENG", null, 3],
+    [700, 10, "MCP2-30", "AT_MCP2_MOD_LEN_M", null, 500]
+  ] });
+}
+
+const BOQ_HEAD = ["Layout Position Number", "SAP POS Number", "SAP Material \nNumber", "Qty of Modules", "Module Length (ML)", "Pitch (P)",
+  "Between Frames (BF)", "Belt Type", "Function Angle", "Motor Power (Main Drive)", "Motor Voltage (Main Drive)", "Gear Ratio (Main Drive)",
+  "Motor Power (Motor Type 2)", "Control Card\nAbbreviation", "Electrical Interfaces", "Sensor Supplier"];
+const conveyor = (pos, mat, qty, len) => ["CC-" + pos, pos, mat, qty, len, 60, 420, "PolyV", null, 0.035, 24, 42, null, "MC", "AI", "Sick"];
+function boqFile(name, { date, su }, items) {
+  book(path.join(boqDir, name), { BoQ: [
+    ["#VALUE!", null, null, null, null, "Updated", 46261],
+    ["Offer-Number /\nOpportunity ID", null, "Opportunity ID Revision", null, "Ordernumber:", null, "Customer:", null, null, null, "Incoterm: ↓", "Order Date:", date ?? null],
+    ["Layout-Drawing-Number:", null, null, null, null, null, null, null, null, null, null, "Delivery Date:", null, null, "SU Order No: \nführende SAP-Nr.:", su ?? null],
+    [],
+    BOQ_HEAD,
+    [null, null, null, null, " [mm]", " [mm]", " [mm]", null, " [°]", " [kW]", "[V]", null, "[kW]"],
+    ...items
+  ], Sheet1: [[]] }, "xlsm");
+}
+function boqFiles() {
+  boqFile("Obra_Sales_BoQ_List_R15_REV01.xlsm", { date: "7/2/2026" }, [conveyor(10, "AT-RM8310-E2", 1, 780), conveyor(20, "AT-RM8340-E1", 2, 660)]);
+  boqFile("Obra_Sales_BoQ_List_R15_REV02.xlsm", { date: 46240 }, [conveyor(10, "AT-RM8310-E2", 1, 900)]);
+  boqFile("Pedido_Sales_BoQ_List_R15_REV01.xlsm", { date: 46230, su: 900 }, [conveyor(10, "AT-RM8310-E2", 1, 780), ["SUP", 20, 1111807, 12]]);
+}
+
+// A planilha como o Excel a vê: o cabeçalho e cada linha por nome de coluna.
+function readPlanilha() {
+  const wb = XLSX.read(fs.readFileSync(planilha));
+  const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
+  const head = aoa[0];
+  const rows = aoa.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+  const key = (r) => `${r["Sales Doc."] || "boq:" + r["Arquivo Origem"].replace(/_REV\d+\.xlsm$/, "")}|${r.Item}`;
+  return { head, rows, by: Object.fromEntries(rows.map((r) => [key(r), r])), keys: rows.map(key) };
+}
+
+// ---------- o app ----------
+
+async function main() {
+  const exe = path.join(tmp, "cba-dev");
+  execFileSync("go", ["build", "-o", exe, "."], { cwd: root, stdio: "inherit" });
+  sapFiles();
+  boqFiles();
+  const server = spawn(exe, ["-addr", "127.0.0.1:0", "-config", path.join(tmp, "config.json"), "-out", out], { stdio: ["ignore", "pipe", "inherit"] });
+  const url = await new Promise((resolve, reject) => {
+    server.stdout.once("data", (d) => resolve(String(d).trim().split("\n")[0]));
+    server.once("exit", (code) => reject(new Error("o programa parou: " + code)));
+  });
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1360, height: 860 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const idle = () => page.waitForFunction(() => window.cbaModel && !window.cbaModel.busy && window.cbaModel.phase !== "start");
+  const model = (fn) => page.evaluate(fn);
+  const primary = () => page.textContent("#primary");
+  const toast = async () => { await page.waitForSelector("#toast:not([hidden])"); return page.textContent("#toast"); };
+  const gravar = async () => {
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#primary");
+    const t = await toast();
+    await idle();
+    return t;
+  };
+  const openFolder = async (p) => { await page.fill("#path-input", p); await page.press("#path-input", "Enter"); await idle(); };
+
+  try {
+    await page.goto(url);
+    await idle();
+    check("abre sem pasta, na leitura do SAP", await page.isVisible("#empty") && await page.getAttribute('[data-kind="sap"]', "aria-checked") === "true");
+
+    // 0. O exemplo nas duas abas.
+    await page.click('#empty [data-action="sample"]');
+    await idle();
+    check("exemplo do SAP", (await model(() => window.cbaModel.result.rows.length)) === 4 && (await page.textContent("#grid thead")).includes("Length"));
+    await page.click('[data-kind="boq"]');
+    await idle();
+    check("aba BoQ sem pasta ainda", await page.isVisible("#empty"));
+    check("aba BoQ explica a pasta das listas", (await page.textContent("#empty-intro")).includes("listas BoQ"));
+    await page.click('#empty [data-action="sample"]');
+    await idle();
+    check("exemplo das listas BoQ: 3 itens, revisões juntas", (await model(() => window.cbaModel.result.rows.map((r) => r.Length).join())) === "0.9,2.22,", await model(() => window.cbaModel.result.rows.map((r) => r.Length).join()));
+    await page.click('[data-kind="sap"]');
+    await idle();
+    await page.click('[data-kind="boq"]');
+    await idle();
+
+    // 1. Listas BoQ: duas revisões da mesma obra e um pedido com o número do SAP.
+    await openFolder(boqDir);
+    const boq = await model(() => window.cbaModel.result.rows.map((r) => [r["Sales Doc."], r.Item, r["Arquivo Origem"], r.c.get("AT_MCP2_MOD_LEN_M"), r.Length]));
+    check("lê as 3 listas e junta as revisões: 4 itens", boq.length === 4, boq);
+    check("item da obra vem da REV02, com Length", JSON.stringify(boq[0]) === JSON.stringify([null, 10, "Obra_Sales_BoQ_List_R15_REV02.xlsm", "900", 0.9]), boq[0]);
+    const notes = await page.textContent("#issues-list");
+    check("avisa das revisões", notes.includes("está em 2 revisões na pasta. Vale a mais nova (Obra_Sales_BoQ_List_R15_REV02.xlsm)"), notes);
+    check("avisa do Sales Doc. em branco", notes.includes("Sales Doc. fica em branco"), notes);
+    check("Length na tabela", (await page.textContent("#grid thead")).includes("Length"));
+
+    fs.writeFileSync(path.join(out, ".planilha"), planilha);
+    await page.click("#primary"); // Escolher planilha…
+    await page.waitForFunction(() => window.cbaModel.planilha);
+    check("botão grava os 4", (await primary()).trim() === "Gravar 4 novos", await primary());
+    let t = await gravar();
+    check("gravou 4 itens", t.includes("4 itens novos gravados"), t);
+    let pl = readPlanilha();
+    check("planilha com Length e sem duplicados", pl.head.includes("Length") && pl.rows.length === 4 && new Set(pl.keys).size === 4, pl.keys);
+    const obra = pl.by["boq:Obra_Sales_BoQ_List_R15|10"];
+    check("obra: data da Order Date da REV02, comprimento da REV02", obra && obra["Created On"] === "06/08/2026" && obra.AT_MCP2_MOD_LEN_M === "900" && obra.Length === "0.9" && obra.AT_MCP2_RD_POW_M === "35", obra);
+    check("obra, item 20: data em texto 7/2/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]["Created On"] === "07/02/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]);
+    check("pedido com o número do SAP", pl.by["900|10"] && pl.by["900|10"]["Arquivo Origem"] === "Pedido_Sales_BoQ_List_R15_REV01.xlsm", pl.keys);
+
+    // 2. SAP: o item 900/10 já está, vindo da lista; o SAP vale mais e atualiza.
+    await page.click('[data-kind="sap"]');
+    await idle();
+    check("aba SAP sem pasta ainda", await page.isVisible("#empty"));
+    await openFolder(sapDir);
+    check("botão: 3 novos e 1 a atualizar", (await primary()).trim() === "Gravar 3 novos e atualizar 1", await primary());
+    t = await gravar();
+    check("gravou e atualizou", t.includes("3 itens novos gravados e 1 item atualizado"), t);
+    pl = readPlanilha();
+    check("7 itens, sem duplicados", pl.rows.length === 7 && new Set(pl.keys).size === 7, pl.keys);
+    const p900 = pl.by["900|10"];
+    check("900/10: valores do SAP, e o que só a lista tinha ficou", p900["Arquivo Origem"] === "BR10_06.xlsx" && p900.AT_MCP2_MOD_LEN_M === "1200" && p900.AT_MCP2_PIT_M === "72" &&
+      p900.AT_MCP2_RD_INT_TYP === "AI" && p900.Length === "1.2" && p900["SOrg."] === "BR10", p900);
+    const p700 = pl.by["700|10"];
+    check("700/10 da exportação sem colunas: data, SOrg., quantidade e Length", p700["Created On"] === "14/08/2026" && p700["SOrg."] === "BR10" && p700["Order Quantity"] === "3" && p700.Length === "1.5", p700);
+    check("4711/10: Length = 1000 × 2 ÷ 1000", pl.by["4711|10"].Length === "2", pl.by["4711|10"]);
+
+    // 3. De volta às listas: a pasta reabre, e nada muda o que veio do SAP.
+    await page.click('[data-kind="boq"]');
+    await idle();
+    check("a aba BoQ lembra a pasta", (await model(() => window.cbaModel.folder)) === boqDir);
+    check("planilha em dia: a lista não muda o que veio do SAP", (await primary()).trim() === "Planilha em dia", await primary());
+
+    // 4. Uma revisão nova da obra: o item é atualizado, sem linha nova.
+    boqFile("Obra_Sales_BoQ_List_R15_REV03.xlsm", { date: 46240 }, [conveyor(10, "AT-RM8310-E2", 1, 1000)]);
+    await page.click("#refresh");
+    await idle();
+    check("REV03: 1 item a atualizar", (await primary()).trim() === "Atualizar 1 item", await primary());
+    t = await gravar();
+    pl = readPlanilha();
+    check("REV03 gravada por cima", t.includes("1 item atualizado") && pl.rows.length === 7 && pl.by["boq:Obra_Sales_BoQ_List_R15|10"].AT_MCP2_MOD_LEN_M === "1000" &&
+      pl.by["boq:Obra_Sales_BoQ_List_R15|10"]["Arquivo Origem"] === "Obra_Sales_BoQ_List_R15_REV03.xlsm", [t, pl.by["boq:Obra_Sales_BoQ_List_R15|10"]]);
+
+    // 5. Regravar todas as listas: o item que veio do SAP continua do SAP.
+    await page.click("#regravar");
+    await page.waitForSelector("#confirm:not([hidden])");
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#confirm-yes");
+    t = await toast();
+    await idle();
+    pl = readPlanilha();
+    check("Regravar as listas não passa por cima do SAP", t.includes("3 itens atualizados, 0 novos") && pl.rows.length === 7 && pl.by["900|10"]["Arquivo Origem"] === "BR10_06.xlsx" && pl.by["900|10"].AT_MCP2_MOD_LEN_M === "1200", [t, pl.by["900|10"]]);
+
+    // 6. Cópia em Excel com Length, e a próxima abertura volta nas listas.
+    await page.click("#more");
+    await page.click('#more-menu [data-action="export"]');
+    await toast();
+    const copy = fs.readdirSync(out).find((f) => f.startsWith("Consolidado_CBA_2"));
+    const copyHead = copy ? XLSX.utils.sheet_to_json(XLSX.read(fs.readFileSync(path.join(out, copy))).Sheets.Consolidado, { header: 1 })[0] : [];
+    check("cópia em Excel com a coluna Length", copyHead.includes("Length"), copyHead);
+    await page.screenshot({ path: path.join(tmp, "boq.png") });
+    await page.reload();
+    await idle();
+    check("reabre na aba BoQ, na pasta das listas", (await model(() => [window.cbaModel.kind, window.cbaModel.files.length].join())) === "boq,4");
+
+    check("sem erros na página", errors.length === 0, errors);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
+main()
+  .catch((err) => { failed++; console.log("FAIL " + (err.stack || err)); })
+  .finally(() => {
+    console.log(`\n${passed} ok, ${failed} com falha${process.env.KEEP ? " · arquivos em " + tmp : ""}`);
+    if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true });
+    process.exit(failed ? 1 : 0);
+  });

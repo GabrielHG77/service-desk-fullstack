@@ -5,6 +5,9 @@ lê a aba **Data** de todos os `.xlsx`/`.xlsm` de uma pasta (com subpastas), tra
 cada característica (`Internal char no.`) em uma coluna e junta tudo em uma tabela,
 uma linha por item de ordem de venda.
 
+Lê também as **listas BoQ** (`Sales BoQ List .xlsm`), que já vêm organizadas, um item por linha: aba **Listas BoQ**
+na barra lateral. Os dois tipos gravam na mesma planilha, com a coluna **Length**, sem item duplicado.
+
 Mesmo formato do `mqtt-panel` e do `FatorImportacao`: um executável só, baixado de `dist/`,
 sem instalador e sem privilégio de administrador.
 
@@ -46,6 +49,9 @@ Para desinstalar: **Configurações > Aplicativos instalados > Consolidador CBA 
 3. Clique em **Escolher planilha…**, depois em **Gravar N novos** (veja "A planilha consolidada" abaixo).
    Uma cópia avulsa em Excel ou CSV fica no menu **⋯**.
 
+Em cima da barra lateral, **Ler: Arquivos do SAP | Listas BoQ** troca o tipo de arquivo. Cada um tem a sua pasta,
+que o app lembra; a planilha é a mesma (veja "Listas BoQ" abaixo).
+
 Atalhos: F5 atualiza, Ctrl+S grava na planilha, Ctrl+F busca, Ctrl+E exporta uma cópia, Ctrl+, abre os Ajustes.
 
 Claro ou escuro: **Ajustes > Aparência > Tema**. Automático segue o tema do Windows; Claro e Escuro valem sempre.
@@ -86,6 +92,42 @@ Mesma lógica do `ConsolidadoPath.xlsx` do Fator de Importação:
   O app e a consulta escreveriam um por cima do outro, então, ao gravar ou organizar (depois de confirmar), o app
   desliga a tabela da consulta: a tabela fica com o mesmo nome (o dashboard continua apontando para ela), a consulta
   continua na pasta de trabalho como conexão, mas não escreve mais na aba.
+
+### Length
+
+A coluna **Length** (em metros) é `AT_MCP2_MOD_LEN_M × Order Quantity ÷ 1000`, a mesma conta da coluna calculada
+`lenght` do Power BI (sem o Order Quantity, vale o `CC_VBAP_KWMENG`). Entra nos dois tipos de arquivo, na tabela, na
+planilha e nas cópias, depois das colunas da lista (ou onde ela estiver na lista de Ajustes). Sem o comprimento ou a
+quantidade, fica em branco. Para os itens já gravados ganharem a coluna, basta **Gravar** (ela está em branco neles,
+então Gravar completa).
+
+### Sem itens duplicados
+
+- Cada item (Sales Doc. + Item) fica numa linha só, na tabela e na planilha. Se o mesmo item veio em mais de um
+  arquivo (dois meses do SAP, duas revisões de uma lista), as linhas são juntadas: vale a primeira do SAP, ou a
+  revisão mais nova da lista, e o que ela não tem vem das outras. Erros e avisos diz quantas foram juntadas.
+- O **SAP vale mais que uma lista BoQ**: um item que está na planilha vindo de uma lista e aparece no SAP recebe os
+  valores do SAP (o botão diz **Atualizar N itens**); o que só a lista tinha fica. Já uma lista nunca muda o que veio
+  do SAP, nem com Regravar: só preenche o que estiver em branco.
+- Uma **revisão mais nova da mesma lista** (REV04 depois da REV03) atualiza os itens dela; a mais velha não volta por
+  cima da nova.
+
+### Listas BoQ
+
+- Lê a aba **BoQ** de cada `.xlsx`/`.xlsm` da pasta. O cabeçalho é a linha que tem **SAP POS Number** (a 5 nas listas
+  de hoje) e as colunas são achadas pelo nome, então uma coluna nova no meio não atrapalha. Entram todas as linhas com
+  SAP POS Number (transportadores, suportes, ferramentas).
+- Do alto da aba, o valor ao lado de cada rótulo: **Created On** é a **Order Date** (coluna M; data do Excel ou texto
+  `7/2/2026`, dia/mês/ano). Sem ela, vale a data de **Updated**, com um aviso. **Sales Doc.** é o **SU Order No**
+  (ou o **Ordernumber**); vazio, fica em branco, e o item é reconhecido pelo nome da lista sem a revisão
+  (`Obra_Sales_BoQ_List_R15_REV03.xlsm` e `..._REV04.xlsm` são a mesma lista) mais o SAP POS Number. **SOrg.** fica em
+  branco. **Arquivo Origem** é o nome do arquivo.
+- Colunas: Item ← SAP POS Number; Material e CC_VBAP_MATNR ← SAP Material Number; Order Quantity e CC_VBAP_KWMENG
+  ← Qty of Modules; AT_MCP2_MOD_LEN_M ← Module Length; AT_MCP2_PIT_M ← Pitch; AT_MCP2_BTF_LEN_M ← Between Frames;
+  AT_MCP2_BLT_TYP ← Belt Type; AT_MCP2_FKT_ANG ← Function Angle; AT_MCP2_RD_POW_M ← Motor Power (Main Drive) e
+  AT_MCP2_MOT_POW_M ← Motor Power (Motor Type 2), de kW para W como no SAP (0,035 → 35); AT_MCP2_GEA_01_RAT ← Gear
+  Ratio; AT_MCP2_RD_VOT ← Motor Voltage; AT_MCP2_CTR_CRD_TYP ← Control Card Abbreviation; AT_MCP2_RD_INT_TYP ←
+  Electrical Interfaces; AT_MCP2_SEN_SPLR_01 ← Sensor Supplier.
 
 ### Uma planilha que já existe (feita à mão ou pela consulta antiga)
 
@@ -134,6 +176,12 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
 - O pivot agrupa só pelas colunas do resultado (Sales Doc., Item, Created On, SOrg., Material, Order Quantity),
   então colunas extras na aba Data não quebram as linhas.
 - "Created On" aceita data do Excel ou texto `dd/mm/aaaa`, `dd.mm.aaaa` e `aaaa-mm-dd`.
+- Uma exportação sem as colunas Created On, SOrg. ou Order Quantity (só Sales Doc., Item, Material e as
+  características) também entra: os valores vêm das características do SAP. A data e a organização de vendas são do
+  pedido (CC_VBAK_ERDAT, CC_VBAK_AUDAT, CC_VBAK_VKORG, RD_MOD_REF_VBAK_VKORG, de qualquer item do mesmo Sales Doc.; sem
+  elas, a data do item mais antigo do pedido e a organização mais comum do arquivo) e a quantidade é do item
+  (CC_VBAP_KWMENG, RD_VBAP_KWMENG, RD_MOD_REF_VBAP_KWMENG, RD_MOD_NREF_VBAP_KWMENG). Erros e avisos diz quantos itens
+  ficaram sem algum deles.
 - Características fora da lista de colunas aparecem como aviso e entram com um clique.
 - Busca, ordenação por coluna e seleção de um arquivo só, na barra lateral.
 
@@ -145,6 +193,7 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
 - `sheet.go`: a leitura rápida da aba Data. O `.xlsx` é um zip com XML; o XML da aba é lido uma vez, em sequência, e
   só as colunas que a consolidação usa vão para a tela, numa tabela compacta (cada texto diferente uma vez). Lê também
   o que a planilha consolidada já tem.
+- `grid.go`: a leitura de uma aba inteira, linha por linha, para as listas BoQ.
 - `export.go`: a cópia em Excel, escrita em fluxo (o tamanho não pesa, nem com 1.700 colunas).
 - `main_windows.go`: a janela (WebView2, o mesmo componente do Teams e do Outlook novos). Sem o WebView2,
   abre a tela numa janela do Edge.
@@ -152,7 +201,8 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
   IFileSaveDialog), chamadas direto.
 - `install_windows.go`: `--instalar` e `--desinstalar`.
 - `planilha.go`: a planilha consolidada (acrescentar os novos, regravar, organizar), com `excelize`.
-- `ui/`: a tela. `core.js` tem a transformação (a mesma lógica da consulta) e `app.js` a interface, organizada
+- `ui/`: a tela. `core.js` tem a transformação (a mesma lógica da consulta, a leitura das listas BoQ, o Length e a
+  junção sem duplicados) e `app.js` a interface, organizada
   como um app SwiftUI: view model observável, views pequenas, barra lateral + detalhe, sheet de ajustes e tabela
   que só desenha as linhas visíveis. `xlsx.full.min.js` é a SheetJS 0.18.5 (Apache-2.0, ver `LICENSE-sheetjs.txt`),
   usada só pelo exemplo.
@@ -165,4 +215,6 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
 go install github.com/tc-hib/go-winres@v0.3.3
 ./build.sh          # gera dist/ConsolidadorCBA.exe
 go test ./...
+node e2e/core.test.js   # a consolidação (core.js), sem tela
+node e2e/app.e2e.js     # o app inteiro num Chromium, com arquivos do SAP e listas BoQ (precisa do pacote playwright)
 ```

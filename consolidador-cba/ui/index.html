@@ -41,6 +41,7 @@
   </aside>
 
   <main class="detail">
+    <div class="banner update-bar" id="update-bar" role="status" hidden></div>
     <header class="toolbar">
       <div class="titles">
         <h1 id="title">Consolidador CBA</h1>
@@ -237,6 +238,13 @@
           </div>
         </div>
         <p class="footer">Valem para os arquivos do SAP (as listas BoQ são lidas na aba BoQ). Primeiro valor é o que a consulta do Power Query fazia. Todos junta na célula os valores diferentes, separados por " | ".</p>
+      </section>
+      <section class="form-section">
+        <h4>Atualização</h4>
+        <div class="group">
+          <label class="row" for="opt-autoupdate"><span>Atualizar o app sozinho</span><input class="switch" id="opt-autoupdate" type="checkbox" role="switch"></label>
+        </div>
+        <p class="footer">Ligado, o app vê se há versão nova quando abre, baixa na pasta onde ele está e pede para reiniciar; se você não reiniciar, ela entra na próxima vez que o app abrir. Vale para a cópia que você abre, em qualquer pasta.</p>
       </section>
       <section class="form-section">
         <h4>Gravação na planilha</h4>

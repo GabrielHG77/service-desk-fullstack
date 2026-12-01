@@ -178,6 +178,9 @@ class NativeBridge {
   gravar(body) { return this.json("POST", "/api/planilha/gravar", body); }
   // O mesmo pedido do Gravar, feito numa cópia na memória: o que mudaria e o painel antes e depois (dash.go).
   conferir(body) { return this.json("POST", "/api/planilha/conferir", body); }
+  // A atualização do próprio app (update.go): o que há, e Reiniciar agora.
+  update() { return this.json("GET", "/api/update"); }
+  applyUpdate() { return this.json("POST", "/api/update/aplicar"); }
   organizar(columns, drop, backup) { return this.json("POST", "/api/planilha/organizar", { columns, drop, backup }); }
 }
 
@@ -236,8 +239,9 @@ class AppModel {
     this.show = "all";         // all | new | saved: filtro da tabela
     this.confirm = null;       // pergunta aberta antes de regravar
     this.conference = null;    // Conferir sem gravar: { loading } ou { before, after, result, changes, view }
+    this.update = null;        // a atualização do app: { current, latest, ready, busy, previous, error }
     observable(this, ["phase", "mode", "kind", "available", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
-      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm", "conference"]);
+      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm", "conference", "update"]);
   }
 
   // Como .task {}: roda uma vez quando a tela aparece.
@@ -257,8 +261,10 @@ class AppModel {
         repeated: c.repeated === "all" ? "all" : "first",
         backup: c.backup !== false,
         theme: themeOf(c.theme),
-        kind: c.kind === "boq" ? "boq" : "sap"
+        kind: c.kind === "boq" ? "boq" : "sap",
+        autoUpdate: c.autoUpdate !== false
       };
+      this.watchUpdates();
       this.kind = this.settings.kind;
       this.folders = { sap: c.folder || "", boq: c.boqFolder || "" };
       await this.loadPlanilha();
@@ -466,7 +472,7 @@ class AppModel {
     this.saveTimer = setTimeout(() => this.native.saveConfig(this.settings).catch((err) => this.notify(err.message, "error")), 300);
     // Só o que muda a tabela aberta a refaz: a lista do outro processo, o tema e a cópia .bak não.
     const other = this.kind === "boq" ? ["columns", "extras", "sheet", "repeated"] : ["boqColumns", "boqExtras"];
-    if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme" || k === "kind" || other.includes(k))) return;
+    if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme" || k === "kind" || k === "autoUpdate" || other.includes(k))) return;
     // A chave ou o campo mudam na hora; a tabela é refeita logo depois, para a tela poder mostrar a mudança antes
     // (com os arquivos do SAP, refazer leva um ou dois segundos, e com as características fora da lista, mais).
     this.busy = true;
@@ -475,6 +481,36 @@ class AppModel {
     this.applyTimer = setTimeout(() => this.consolidate(), 40);
   }
   resetSettings() { this.updateSettings(CBA.defaultSettings()); }
+
+  // O programa procura versão nova sozinho; a tela só acompanha (a cada 15 s, uma pergunta local) e, depois de uma
+  // atualização, avisa uma vez de qual versão veio.
+  watchUpdates() {
+    let told = false;
+    const look = async () => {
+      try {
+        const u = await this.native.update();
+        if (!u) return;
+        if (u.previous && !told) {
+          told = true;
+          this.notify(`O app foi atualizado da versão ${u.previous} para a ${u.current}.`, "ok");
+        }
+        const was = this.update;
+        if (!was || was.ready !== u.ready || was.latest !== u.latest || was.busy !== u.busy) this.update = u;
+      } catch (err) { /* sem resposta agora: tenta de novo daqui a pouco */ }
+    };
+    look();
+    setInterval(look, 15000);
+  }
+
+  async applyUpdate() {
+    if (this.busy) { this.notify("Espere terminar o que está em andamento e reinicie de novo.", "error"); return; }
+    try {
+      await this.native.applyUpdate();
+      this.update = { ...this.update, restarting: true };
+    } catch (err) {
+      this.notify(err.message, "error");
+    }
+  }
   includeExtras() {
     if (!this.result) return;
     const key = this.kind === "boq" ? "boqColumns" : "columns";
@@ -1274,6 +1310,7 @@ function SettingsSheet(model) {
     const s = model.settings;
     if (document.activeElement !== sheetInput) sheetInput.value = s.sheet;
     $("opt-backup").checked = s.backup;
+    $("opt-autoupdate").checked = s.autoUpdate !== false;
     document.documentElement.dataset.theme = s.theme;
     for (const b of document.querySelectorAll("#opt-theme [data-theme-choice]")) b.setAttribute("aria-checked", String(b.dataset.themeChoice === s.theme));
     for (const b of document.querySelectorAll("#opt-decimal [data-decimal]")) b.setAttribute("aria-checked", String(b.dataset.decimal === s.decimal));
@@ -1285,6 +1322,7 @@ function SettingsSheet(model) {
   sheetInput.addEventListener("change", () => model.updateSettings({ sheet: sheetInput.value.trim() || "Data" }));
   const picker = ColumnPicker(model, columns, extras);
   $("opt-backup").addEventListener("change", (ev) => model.updateSettings({ backup: ev.target.checked }));
+  $("opt-autoupdate").addEventListener("change", (ev) => model.updateSettings({ autoUpdate: ev.target.checked }));
   $("opt-theme").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-theme-choice]");
     if (b) model.updateSettings({ theme: b.dataset.themeChoice });
@@ -1474,6 +1512,20 @@ function ConferenciaSheet(model) {
   side.addEventListener("mouseleave", () => light(null));
 }
 
+// A faixa da versão nova: aparece quando o programa já baixou e conferiu a atualização.
+function UpdateBar(model) {
+  const el = $("update-bar");
+  model.observe(["update"], () => {
+    const u = model.update;
+    el.hidden = !u || !u.ready;
+    if (el.hidden) return;
+    el.innerHTML = u.restarting
+      ? `<span><span class="spinner"></span> Reiniciando na versão ${esc(u.latest)}…</span>`
+      : `<span><b>A versão ${esc(u.latest)} do app foi baixada.</b> Reinicie para usar; se não reiniciar, ela entra sozinha na próxima vez que o app abrir.</span>
+         <button class="btn small prominent" type="button" data-action="apply-update">Reiniciar agora</button>`;
+  });
+}
+
 // Como um .alert do SwiftUI: pergunta antes de uma ação que muda a planilha.
 function ConfirmAlert(model) {
   const back = $("confirm");
@@ -1523,6 +1575,7 @@ function mount(model) {
   TableBar(model);
   ConfirmAlert(model);
   ConferenciaSheet(model);
+  UpdateBar(model);
   Toast(model);
 
   const actions = {
@@ -1537,6 +1590,7 @@ function mount(model) {
     "confirm-yes": () => { const c = model.confirm; model.confirm = null; if (c) c.run(); },
     "confirm-no": () => { model.confirm = null; },
     conferir: () => model.conferir(),
+    "apply-update": () => model.applyUpdate(),
     "close-conferencia": () => { model.conference = null; },
     "conferencia-gravar": () => { model.conference = null; model.gravar(); },
     csv: () => model.exportFile("csv"),

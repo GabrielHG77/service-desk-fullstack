@@ -443,3 +443,7 @@ li[aria-selected="true"] .spinner { border-color: rgba(255, 255, 255, .4); borde
 .col-actions { display: flex; gap: 14px; padding: 8px 12px 4px; }
 .col-text { margin: 10px 16px 0; font-size: 13px; }
 .col-text summary { cursor: default; color: var(--accent); margin-bottom: 6px; }
+
+/* Versão nova baixada: em cima de tudo, até a pessoa reiniciar */
+.update-bar { margin: 10px 20px 0; }
+.update-bar[hidden] { display: none; }

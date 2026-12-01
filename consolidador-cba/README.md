@@ -25,6 +25,18 @@ troca pelo `ConsolidadorCBA.exe` (se o Windows ainda segurar o antigo, ele é re
 Área de Trabalho, registra o app em **Configurações > Aplicativos instalados** e abre o app. Só para o seu
 usuário, sem administrador. Para atualizar, rode o mesmo comando. A versão aparece no pé da barra lateral.
 
+### Atualização automática (desde a 1.8)
+
+O app se atualiza sozinho **na pasta onde ele está**, seja qual for: ao abrir (e a cada 6 horas aberto) ele lê
+`dist/version.txt` deste branch, e se houver versão nova baixa o `.exe` ao lado dele como
+`ConsolidadorCBA.atualizacao.exe`, confere o SHA-256 publicado e mostra **A versão X foi baixada · Reiniciar agora**.
+Reiniciando, o programa troca de lugar com a versão nova e abre de novo; sem reiniciar, a troca acontece na próxima
+vez que ele abrir. Depois, um aviso diz de qual versão para qual foi. Desliga em **Ajustes > Atualização**.
+
+Antes da 1.8 o comando acima atualizava só a cópia que o Windows conhecia (a da instalação); uma cópia aberta de outra
+pasta ficava na versão antiga. Para trazer essa cópia para a 1.8 uma vez, abra a pasta dela no Explorer, digite `cmd`
+na barra de endereço, Enter, e rode o comando acima sem o `cd /d "…" &&` do começo. Daí em diante ela se atualiza sozinha.
+
 O `--instalar` instala o app na pasta onde o `.exe` está. Para outra pasta, por exemplo junto do `mqtt-panel`,
 troque o caminho do `cd`:
 
@@ -241,6 +253,7 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
 - `dialogs_windows.go`: as janelas "Escolher pasta" e "Salvar como" do Windows (IFileOpenDialog e
   IFileSaveDialog), chamadas direto.
 - `install_windows.go`: `--instalar` e `--desinstalar`.
+- `update.go`: a atualização automática (ver acima); `build.sh` escreve o `dist/version.txt` que ela lê.
 - `planilha.go`: a planilha consolidada (acrescentar os novos, regravar, organizar), com `excelize`.
 - `ui/`: a tela. `core.js` tem a transformação (a mesma lógica da consulta, a leitura das listas BoQ e a
   junção sem duplicados) e `app.js` a interface, organizada

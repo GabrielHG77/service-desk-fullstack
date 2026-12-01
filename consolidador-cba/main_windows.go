@@ -3,7 +3,11 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -41,6 +45,17 @@ func main() {
 		uninstall()
 		return
 	}
+	exe, _ := os.Executable()
+	// An update downloaded last time (update.go) goes in now, before the window opens, and the new program starts.
+	if exe != "" {
+		if ok, err := swapIn(exe); ok {
+			if err := relaunch(exe); err == nil {
+				return
+			}
+		} else if err != nil {
+			log.Printf("atualização não aplicada: %v", err)
+		}
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		alert("Não foi possível iniciar o Consolidador CBA:\n\n" + err.Error())
@@ -48,6 +63,25 @@ func main() {
 	}
 	desk := &winDesktop{}
 	a := newApp(ln.Addr().String(), defaultConfigPath(), desk)
+	if exe != "" {
+		a.updates = newUpdater(filepath.Dir(exe), updateBase, winFetch)
+		a.updates.state.Previous = previousVersion(os.Args[1:])
+		a.updates.startChecking(func() bool { return a.config().updatesOn() })
+		a.restart = func() error {
+			ok, err := swapIn(exe)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("a versão baixada não está mais na pasta")
+			}
+			if err := relaunch(exe); err != nil {
+				return err
+			}
+			go func() { time.Sleep(400 * time.Millisecond); desk.quit() }()
+			return nil
+		}
+	}
 	go (&http.Server{Handler: a.handler(), ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
 	url := "http://" + a.host + "/"
 
@@ -212,14 +246,64 @@ func logToFile() {
 	log.Printf("início, versão %s, %s", version, strings.Join(os.Args, " "))
 }
 
-// removeLeftovers deletes what the update command may leave next to the program: the download not yet
-// moved into place, and the old program renamed out of the way while Windows still held it.
+// removeLeftovers deletes what an update may leave next to the program: the install command's download not yet
+// moved into place, a self-update download that stopped halfway, and the old program renamed out of the way while
+// Windows still held it (it may still be closing right after an update: then it goes next time).
 func removeLeftovers() {
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
-	for _, name := range []string{"ConsolidadorCBA.antigo.exe", "ConsolidadorCBA.novo.exe"} {
+	for _, name := range []string{oldExe, "ConsolidadorCBA.novo.exe", pendingExe + ".baixando"} {
 		os.Remove(filepath.Join(filepath.Dir(exe), name))
 	}
+}
+
+// relaunch starts the program at exe again, with the same arguments, saying which version it came from.
+func relaunch(exe string) error {
+	args := []string{"--atualizado=" + version}
+	for _, a := range os.Args[1:] {
+		if !strings.HasPrefix(a, "--atualizado=") {
+			args = append(args, a)
+		}
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(exe)
+	return cmd.Start()
+}
+
+// previousVersion is the version this start was updated from (--atualizado=1.7.1), or "".
+func previousVersion(args []string) string {
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, "--atualizado="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// winFetch downloads with Go and, if that cannot get through (a proxy only Windows knows), with the curl.exe that comes
+// with Windows 10 and 11, which is what the install command uses.
+func winFetch(ctx context.Context, url string, w io.Writer) error {
+	var buf bytes.Buffer
+	err := httpFetch(ctx, url, &buf)
+	if err == nil {
+		_, err = io.Copy(w, &buf)
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "curl.exe", "-fsSL", "-H", "Cache-Control: no-cache", url)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+	cmd.Stdout = w
+	if cerr := cmd.Run(); cerr != nil {
+		return fmt.Errorf("%v (e pelo curl: %v)", err, cerr)
+	}
+	return nil
+}
+
+// quit closes the window, which ends the program.
+func (d *winDesktop) quit() {
+	if d.view == nil {
+		os.Exit(0)
+	}
+	d.view.Dispatch(func() { d.view.Terminate() })
 }

@@ -272,6 +272,32 @@ async function main() {
     check("diz qual aba leu em cada lista", read.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') &&
       read.includes('Lida a aba "BoQ": a aba protegida (com cadeado).'), read);
 
+    // 8. Atualização do app: no desenvolvimento ela fica desligada (sem faixa); com uma versão nova baixada (simulada
+    // aqui), a faixa aparece e Reiniciar agora pede ao programa para trocar. Depois de atualizar, um aviso.
+    check("sem faixa de atualização quando não há versão nova", await page.isHidden("#update-bar"));
+    await page.keyboard.press("Control+,");
+    await page.waitForSelector("#settings:not([hidden])");
+    check("Atualizar o app sozinho vem ligado", await page.isChecked("#opt-autoupdate"));
+    await page.uncheck("#opt-autoupdate");
+    await page.waitForTimeout(600);
+    const cfg = JSON.parse(fs.readFileSync(path.join(tmp, "config.json"), "utf8"));
+    check("desligar fica guardado", cfg.autoUpdate === false, cfg.autoUpdate);
+    await page.check("#opt-autoupdate");
+    await page.click('[data-action="close-settings"]');
+    let applied = false;
+    await page.route("**/api/update", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ current: "1.8.0", latest: "1.8.1", ready: true, busy: false, previous: "1.7.1" }) }));
+    await page.route("**/api/update/aplicar", (r) => { applied = true; r.fulfill({ contentType: "application/json", body: "{}" }); });
+    await page.reload();
+    await idle();
+    await page.waitForSelector("#update-bar:not([hidden])");
+    check("faixa da versão nova", (await page.textContent("#update-bar")).includes("A versão 1.8.1 do app foi baixada."));
+    check("aviso depois de atualizar", (await toast()).includes("O app foi atualizado da versão 1.7.1 para a 1.8.0."));
+    await page.click('[data-action="apply-update"]');
+    await page.waitForFunction(() => document.querySelector("#update-bar").textContent.includes("Reiniciando"));
+    check("Reiniciar agora pede a troca", applied);
+    await page.unroute("**/api/update");
+    await page.unroute("**/api/update/aplicar");
+
     check("sem erros na página", errors.length === 0, errors);
   } finally {
     await browser.close();

@@ -44,9 +44,10 @@ type Config struct {
 	BoqColumns []string `json:"boqColumns"`
 	BoqExtras  bool     `json:"boqExtras"`
 	Repeated   string   `json:"repeated"`
-	Planilha   string   `json:"planilha"` // the consolidated spreadsheet the app keeps up to date
-	Backup     *bool    `json:"backup"`   // copy the spreadsheet to .bak.xlsx before writing; nil = yes
-	Theme      string   `json:"theme"`    // "auto" (follows Windows), "light" or "dark"
+	Planilha   string   `json:"planilha"`   // the consolidated spreadsheet the app keeps up to date
+	Backup     *bool    `json:"backup"`     // copy the spreadsheet to .bak.xlsx before writing; nil = yes
+	Theme      string   `json:"theme"`      // "auto" (follows Windows), "light" or "dark"
+	AutoUpdate *bool    `json:"autoUpdate"` // keep the program up to date by itself (update.go); nil = yes
 }
 
 // theme is the page's data-theme, set when the page is served so a chosen theme shows from the first paint.
@@ -56,6 +57,9 @@ func (c Config) theme() string {
 	}
 	return "auto"
 }
+
+// updatesOn says whether the program updates itself.
+func (c Config) updatesOn() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
 
 // keepsBackup says whether to copy the spreadsheet to .bak.xlsx before writing: the request's choice, else the saved one.
 func (c Config) keepsBackup(asked *bool) bool {
@@ -91,7 +95,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.7.1"
+const version = "1.8.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -187,6 +191,9 @@ type app struct {
 	files    map[string]string // id -> path, from the last scan
 	exported map[string]bool   // files this app saved: the only ones it opens or shows in Explorer
 	writing  sync.Mutex        // one write to the spreadsheet at a time
+
+	updates *updater     // the self-update (update.go); its state is shown by the window
+	restart func() error // swaps a downloaded update in and opens it (Windows only; nil elsewhere)
 }
 
 func (a *app) allow(path string) {
@@ -224,7 +231,9 @@ func planilhaFailure(err error) string {
 func newApp(host, cfgPath string, desk desktop) *app {
 	b := make([]byte, 16)
 	rand.Read(b)
-	a := &app{token: hex.EncodeToString(b), host: host, cfgPath: cfgPath, desk: desk, files: map[string]string{}, exported: map[string]bool{}}
+	a := &app{token: hex.EncodeToString(b), host: host, cfgPath: cfgPath, desk: desk, files: map[string]string{}, exported: map[string]bool{},
+		updates: newUpdater("", updateBase, httpFetch)}
+	a.updates.state.Disabled = true // until the Windows program starts checking
 	if data, err := os.ReadFile(cfgPath); err == nil {
 		json.Unmarshal(data, &a.cfg)
 	}
@@ -569,6 +578,23 @@ func (a *app) handler() http.Handler {
 		}
 		a.allow(p)
 		writeJSON(w, http.StatusOK, res)
+	})
+	// The self-update (update.go): what there is, and Reiniciar agora.
+	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, a.updates.snapshot())
+	})
+	mux.HandleFunc("POST /api/update/aplicar", func(w http.ResponseWriter, r *http.Request) {
+		if a.restart == nil || !a.updates.snapshot().Ready {
+			writeError(w, http.StatusConflict, "Não há atualização baixada para aplicar.")
+			return
+		}
+		a.writing.Lock() // never in the middle of a write to the spreadsheet; the program closes right after
+		if err := a.restart(); err != nil {
+			a.writing.Unlock()
+			writeError(w, http.StatusConflict, "Não foi possível trocar o programa pela versão nova: "+err.Error()+". Ela entra na próxima vez que o app abrir.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{})
 	})
 	mux.HandleFunc("POST /api/ping", func(w http.ResponseWriter, r *http.Request) {
 		a.pinged.Store(time.Now().UnixMilli())

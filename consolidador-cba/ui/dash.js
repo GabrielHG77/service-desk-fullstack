@@ -1,13 +1,14 @@
-// O painel do Power BI "KPI GHG - 2026" (DASHBOARD - TECHNICAL FIGURES MCP 2026), refeito para o Conferir sem gravar.
-// Tirado do próprio .pbix: a página de 1280 × 720, cada visual na mesma posição e ordem, com o mesmo campo, filtro,
-// cor e rótulo; e os tipos que a consulta do Power BI dá a cada coluna da tabela List1 (o passo "Tipo Alterado").
+// O painel do Power BI "KPI GHG - 2026" (DASHBOARD - TECHNICAL FIGURES MCP 2026), refeito para o Conferir sem gravar
+// e para o Painel. Tirado do próprio .pbix: cada visual com o mesmo campo, filtro, cor e rótulo; e os tipos que a
+// consulta do Power BI dá a cada coluna da tabela List1 (o passo "Tipo Alterado").
 // Os filtros e as segmentações que apontam para tabelas que não existem mais no modelo (CBA, Sales Orders) não
 // filtram nada no Power BI e ficam de fora; as segmentações ficam escondidas atrás dos gráficos, então não entram.
-// Sem tela: aggregate e compare rodam no Node (testes); render desenha em SVG.
+// Como no painel Visualizações do Power BI, cada visual pode mostrar outra coluna da List1 e outro tipo de gráfico
+// (pick: { col, type, blank }).
+// Sem tela: aggregate, compare, filterTable e visual rodam no Node (testes); visual devolve SVG.
 (function (root) {
 "use strict";
 
-const PAGE = { width: 1280, height: 720 };
 const YELLOW = "#FFDD00";
 // theme(id, pct) do Power BI: 0 branco, 1 preto, 2 em diante as cores do tema CY26SU05; pct > 0 clareia, < 0 escurece.
 const THEME = ["#FFFFFF", "#000000", "#118DFF", "#12239E", "#E66C37", "#6B007B", "#E044A7", "#744EC2", "#D9B300", "#D64550"];
@@ -31,35 +32,48 @@ const MATERIALS = ["AT-BC4727-01", "AT-BM8350-E1", "AT-BM8411-E1", "AT-BM8465", 
   "AT-RM8310-E2", "AT-RM8320-E2", "AT-RM8330-E2", "AT-RM8330-E3", "AT-RM8340-E1", "AT-RM8711-E3", "AT-RM8731-E3", "AT-RM8731-E4",
   "AT-RM8811-E3", "AT-RM8830-E1", "AT-RM8841-E2"];
 
-// Os visuais, na ordem da página (z é a ordem de cima: o maior fica por cima onde dois se sobrepõem).
+// Os visuais, na ordem da página. w × h é o tamanho no .pbix (com a faixa do título); span e rows, o lugar na grade de
+// 60 colunas da tela, proporcional à largura na página.
 const VISUALS = [
-  { id: "data", type: "text", x: 0, y: 0, w: 122, h: 44, z: 7000, text: "today", style: "font: 700 14pt 'Segoe UI', sans-serif" },
-  { id: "titulo", type: "text", x: 193, y: 0, w: 993, h: 67, z: 18000, text: "DASHBOARD - TECHNICAL FIGURES MCP 2026", style: "font: 700 32pt Arial, sans-serif" },
-  { id: "bf", type: "pie", title: "BF", col: "AT_MCP2_BTF_LEN_M", x: 0, y: 90, w: 300, h: 178, z: 11000, pct: 0, exclude: [NULL],
+  { id: "bf", type: "pie", title: "BF", col: "AT_MCP2_BTF_LEN_M", w: 300, h: 178, span: 14, pct: 0, exclude: [NULL],
     colors: [[N(420), YELLOW], [N(620), theme(1)], [N(1020), theme(1, .2)], [N(540), theme(1, .4)], [N(720), theme(1, .6)], [N(840), theme(0, -.5)], [N(1220), theme(0, -.1)]] },
-  { id: "pitch", type: "donut", title: "Pitch", col: "AT_MCP2_PIT_M", x: 266, y: 90, w: 315, h: 178, z: 9000, pct: 1, exclude: [S("120"), NULL],
+  { id: "pitch", type: "donut", title: "Pitch", col: "AT_MCP2_PIT_M", w: 315, h: 178, span: 14, pct: 1, exclude: [S("120"), NULL],
     colors: [[S("90"), YELLOW], [S("60"), theme(1)]] },
-  { id: "cards", type: "pie", title: "Control Cards", col: "AT_MCP2_CTR_CRD_TYP", x: 567, y: 90, w: 297, h: 178, z: 8000, pct: 1, include: [S("DC"), S("MC2"), S("NA")],
+  { id: "cards", type: "pie", title: "Control Cards", col: "AT_MCP2_CTR_CRD_TYP", w: 297, h: 178, span: 12, pct: 1, include: [S("DC"), S("MC2"), S("NA")],
     colors: [[S("MC2"), YELLOW], [S("NA"), theme(1)], [S("DC"), theme(0, -.5)]] },
-  { id: "gear-moto", type: "pie", title: "Power Gear Moto", col: "AT_MCP2_MOT_POW_M", x: 807, y: 91, w: 293, h: 177, z: 17000, pct: 1, include: [S("1,1"), S("2,2")],
+  { id: "gear-moto", type: "pie", title: "Power Gear Moto", col: "AT_MCP2_MOT_POW_M", w: 293, h: 177, span: 12, pct: 1, include: [S("1,1"), S("2,2")],
     colors: [[S("1,1"), YELLOW], [S("2,2"), theme(1)]] },
-  { id: "drum-moto", type: "pie", title: "Power Drum Moto", col: "AT_MCP2_PIT_M", x: 1093, y: 91, w: 186, h: 177, z: 16000, pct: 1, include: [NULL],
+  { id: "drum-moto", type: "pie", title: "Power Drum Moto", col: "AT_MCP2_PIT_M", w: 186, h: 177, span: 8, pct: 1, include: [NULL],
     colors: [[NULL, theme(0)]], labels: false },
-  { id: "curve", type: "donut", title: "Curve Angle", col: "AT_MCP2_FKT_ANG", x: 0, y: 268, w: 408, h: 183, z: 12000, pct: 1, exclude: [NULL],
+  { id: "curve", type: "donut", title: "Curve Angle", col: "AT_MCP2_FKT_ANG", w: 408, h: 183, span: 18, pct: 1, exclude: [NULL],
     colors: [[N(30), YELLOW], [N(60), theme(1)], [N(90), theme(1, .2)], [N(15), theme(1, .4)], [N(45), theme(0, -.1)]] },
-  { id: "gear-ratio", type: "donut", title: "Gear Ratio RD", col: "AT_MCP2_GEA_01_RAT", x: 358, y: 268, w: 417, h: 183, z: 10000, pct: 1, exclude: [NULL],
+  { id: "gear-ratio", type: "donut", title: "Gear Ratio RD", col: "AT_MCP2_GEA_01_RAT", w: 417, h: 183, span: 18, pct: 1, exclude: [NULL],
     colors: [[N(18), YELLOW], [N(13), theme(1)], [N(21), theme(1, .2)], [N(49), theme(1, .4)], [N(78), theme(0, -.5)], [N(42), theme(1, .6)], [N(30), theme(0, -.1)]] },
-  { id: "power-rd", type: "donut", title: "Power RD", col: "AT_MCP2_RD_POW_M", x: 760, y: 268, w: 265, h: 183, z: 15000, pct: 1, include: [N(35), N(50)],
+  { id: "power-rd", type: "donut", title: "Power RD", col: "AT_MCP2_RD_POW_M", w: 265, h: 183, span: 12, pct: 1, include: [N(35), N(50)],
     colors: [[N(35), YELLOW], [N(50), theme(1)]] },
-  { id: "voltage", type: "pie", title: "Voltage RD", col: "AT_MCP2_RD_VOT", x: 1025, y: 268, w: 255, h: 183, z: 10500, pct: 0, include: [N(24)],
+  { id: "voltage", type: "pie", title: "Voltage RD", col: "AT_MCP2_RD_VOT", w: 255, h: 183, span: 12, pct: 0, include: [N(24)],
     colors: [[N(24), YELLOW]] },
-  { id: "materiais", type: "column", title: "Module Quantity", col: "CC_VBAP_MATNR", x: 0, y: 451, w: 743, h: 269, z: 3000, include: MATERIALS.map(S) },
-  { id: "interface", type: "treemap", title: "Interface", col: "AT_MCP2_RD_INT_TYP", x: 736, y: 451, w: 257, h: 137, z: 6000, include: [S("AI"), S("BI"), S("NA")],
+  { id: "materiais", type: "column", title: "Module Quantity", col: "CC_VBAP_MATNR", w: 743, h: 269, span: 34, rows: 2, include: MATERIALS.map(S),
+    filterNote: "CC_VBAP_MATNR é um dos 18 materiais AT" },
+  { id: "interface", type: "treemap", title: "Interface", col: "AT_MCP2_RD_INT_TYP", w: 257, h: 137, span: 13, include: [S("AI"), S("BI"), S("NA")],
     colors: [[S("AI"), YELLOW], [S("NA"), theme(1)], [S("BI"), theme(1, .6)]] },
-  { id: "sensor", type: "funnel", title: "Sensor Type", col: "AT_MCP2_SEN_SPLR_01", x: 991, y: 451, w: 289, h: 131, z: 5000, include: [S("SICK"), S("P+F")] },
-  { id: "correia", type: "column", title: "Module Quantity", col: "AT_MCP2_BLT_TYP", x: 734, y: 588, w: 258, h: 132, z: 14000, include: [S("SMOOTH"), S("LONGITUDINAL GROOVE")] },
-  { id: "length", type: "bar", title: "Total Length (meters)", measure: "lenght", x: 991, y: 588, w: 288, h: 132, z: 4000 }
+  { id: "sensor", type: "funnel", title: "Sensor Type", col: "AT_MCP2_SEN_SPLR_01", w: 289, h: 131, span: 13, include: [S("SICK"), S("P+F")] },
+  { id: "correia", type: "column", title: "Module Quantity", col: "AT_MCP2_BLT_TYP", w: 258, h: 132, span: 13, include: [S("SMOOTH"), S("LONGITUDINAL GROOVE")] },
+  { id: "length", type: "bar", title: "Total Length (meters)", measure: "lenght", w: 288, h: 132, span: 13 }
 ];
+
+// As colunas da List1 que um visual pode mostrar (o "Eixo" do painel Visualizações) e os tipos de gráfico.
+const FIELDS = [
+  ["CC_VBAP_MATNR", "Material (SAP)"], ["Material", "Material"], ["SOrg.", "SOrg."], ["Created On", "Created On (mês)"],
+  ["Arquivo Origem", "Arquivo Origem"], ["AT_MCP2_BTF_LEN_M", "BF"], ["AT_MCP2_PIT_M", "Pitch"], ["AT_MCP2_CTR_CRD_TYP", "Control Cards"],
+  ["AT_MCP2_MOT_POW_M", "Power Gear Moto"], ["AT_MCP2_FKT_ANG", "Curve Angle"], ["AT_MCP2_GEA_01_RAT", "Gear Ratio RD"],
+  ["AT_MCP2_RD_POW_M", "Power RD"], ["AT_MCP2_RD_VOT", "Voltage RD"], ["AT_MCP2_RD_INT_TYP", "Interface"],
+  ["AT_MCP2_SEN_SPLR_01", "Sensor Type"], ["AT_MCP2_BLT_TYP", "Belt Type"], ["CC_VBAP_KWMENG", "Quantidade (KWMENG)"],
+  ["AT_MCP2_MOD_LEN_M", "Module Length"]
+];
+const FIELD_LABEL = Object.fromEntries(FIELDS);
+const TYPES = [["pie", "Pizza"], ["donut", "Rosca"], ["column", "Colunas"], ["bars", "Barras"], ["treemap", "Treemap"], ["funnel", "Funil"]];
+const TOP = 15; // outra coluna com muitos valores: os 15 maiores e "Outros"
 
 // ---------- dados ----------
 
@@ -89,13 +103,60 @@ function modelValue(col, v) {
   return typeof v === "number" ? ptText(v) : String(v);
 }
 
+// Created On: data do Excel (número) ou texto dd/mm/aaaa, dd.mm.aaaa, aaaa-mm-dd. Devolve o dia (aaaa-mm-dd) ou null.
+function dayOf(v) {
+  if (typeof v === "number" && v > 0 && v < 2958466) {
+    const d = new Date(Math.round((v - 25569) * 86400000));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  }
+  const s = String(v ?? "").trim();
+  let m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/.exec(s);
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+const monthOf = (v) => { const d = dayOf(v); return d ? d.slice(0, 7) : null; };
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const monthLabel = (k) => MONTHS[+k.slice(5, 7) - 1] + "/" + k.slice(0, 4);
+const dayLabel = (k) => `${k.slice(8, 10)}/${k.slice(5, 7)}/${k.slice(0, 4)}`;
+
 const keyOf = (v) => (v == null ? "∅" : typeof v === "number" ? "n:" + v : "s:" + v);
 const litKey = (l) => (l.null ? "∅" : "n" in l ? "n:" + l.n : "s:" + l.s);
+const litText = (l) => (l.null ? "(Em branco)" : "n" in l ? String(l.n) : l.s);
 const catText = (v) => (v == null ? "(Em branco)" : String(v));
+
+// O que o visual mostra com a escolha da pessoa: a coluna dele (com o filtro do .pbix) ou outra (sem filtro, e sem
+// o "(Em branco)" a não ser que peça), e o tipo de gráfico.
+function effective(vis, pick) {
+  const p = pick || {};
+  const known = (c) => FIELDS.some((f) => f[0] === c);
+  const col = !vis.measure && p.col && known(p.col) ? p.col : vis.col;
+  const own = col === vis.col;
+  const type = !vis.measure && TYPES.some((t) => t[0] === p.type) ? p.type : vis.type;
+  const owner = own ? vis : VISUALS.find((v) => v.col === col && v.colors && v.labels !== false);
+  return {
+    col, own, type, blank: !own && !!p.blank,
+    title: own || vis.measure ? vis.title : FIELD_LABEL[col] || col,
+    colors: owner ? owner.colors : null,
+    pct: own && vis.pct != null ? vis.pct : 1,
+    labels: own ? vis.labels !== false : true,
+    changed: !vis.measure && (!own || type !== vis.type)
+  };
+}
+
+// O filtro do visual no .pbix, em palavras.
+function filterText(vis) {
+  if (vis.measure) return "";
+  if (vis.filterNote) return vis.filterNote;
+  const list = (ls, last) => { const t = ls.map(litText); return t.length > 1 ? t.slice(0, -1).join(", ") + ` ${last} ` + t[t.length - 1] : t[0]; };
+  if (vis.include) return `${vis.col} é ${list(vis.include, "ou")}`;
+  if (vis.exclude) return `${vis.col} não é ${list(vis.exclude, "nem")}`;
+  return "Sem filtro";
+}
 
 // Soma de Order Quantity por categoria do visual, com os filtros dele, da maior para a menor (como no .pbix).
 // O visual de Length soma a coluna calculada do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000.
-function aggregate(table, vis) {
+function aggregate(table, vis, pick) {
   const at = new Map(table.cols.map((c, i) => [c, i]));
   const get = (r, c) => (at.has(c) ? r[at.get(c)] : null);
   if (vis.measure === "lenght") {
@@ -108,19 +169,30 @@ function aggregate(table, vis) {
     }
     return sum == null ? [] : [{ key: "total", cat: null, value: sum }];
   }
-  const inc = vis.include && new Set(vis.include.map(litKey));
-  const exc = vis.exclude && new Set(vis.exclude.map(litKey));
+  const e = effective(vis, pick);
+  const month = e.col === "Created On";
+  const inc = e.own && vis.include && new Set(vis.include.map(litKey));
+  const exc = e.own && vis.exclude && new Set(vis.exclude.map(litKey));
   const sums = new Map();
   for (const r of table.rows) {
-    const cat = modelValue(vis.col, get(r, vis.col));
-    const k = keyOf(cat);
-    if ((inc && !inc.has(k)) || (exc && exc.has(k))) continue;
+    let cat;
+    if (month) { const m = monthOf(get(r, e.col)); cat = m && monthLabel(m); }
+    else cat = modelValue(e.col, get(r, e.col));
+    const k = month && cat ? "m:" + monthOf(get(r, e.col)) : keyOf(cat);
+    if ((inc && !inc.has(k)) || (exc && exc.has(k)) || (!e.own && !e.blank && cat == null)) continue;
     const q = modelValue("Order Quantity", get(r, "Order Quantity"));
     if (q == null) continue; // Sum ignora o vazio, e uma categoria só com vazios não aparece
     const prev = sums.get(k);
     if (prev) prev.value += q; else sums.set(k, { key: k, cat, value: q });
   }
-  return [...sums.values()].filter((d) => d.value !== 0).sort((a, b) => b.value - a.value || String(a.cat).localeCompare(String(b.cat)));
+  let out = [...sums.values()].filter((d) => d.value !== 0);
+  if (month) return out.sort((a, b) => (a.key === "∅" ? 1 : b.key === "∅" ? -1 : a.key.localeCompare(b.key)));
+  out.sort((a, b) => b.value - a.value || String(a.cat).localeCompare(String(b.cat)));
+  if (!e.own && out.length > TOP + 1) {
+    const rest = out.slice(TOP);
+    out = out.slice(0, TOP).concat({ key: "outros", cat: `Outros (${rest.length})`, value: rest.reduce((s, d) => s + d.value, 0) });
+  }
+  return out;
 }
 
 // Linhas, soma de Order Quantity e o Length do painel, da tabela inteira.
@@ -132,18 +204,20 @@ function totals(table) {
   return { rows: table.rows.length, qty, length: len.length ? len[0].value : 0 };
 }
 
-function colorFor(vis, d, i) {
-  for (const [lit, color] of vis.colors || []) if (litKey(lit) === d.key) return color;
-  return vis.colors ? DATA_COLORS[i % DATA_COLORS.length] : YELLOW;
+const sumOf = (table, id) => aggregate(table, VISUALS.find((v) => v.id === id)).reduce((s, d) => s + d.value, 0);
+// Os números de cima do Painel: módulos dos 18 materiais AT, Voltage RD 24 V, sensores e o Length.
+function kpis(table) {
+  return { modules: sumOf(table, "materiais"), voltage: sumOf(table, "voltage"), sensors: sumOf(table, "sensor"), length: totals(table).length };
 }
 
-// O que muda em cada visual de antes para depois: categorias com outro valor, as que aparecem e as que somem.
-function compare(before, after) {
+// O que muda em cada visual de antes para depois (com a coluna que cada um mostra): categorias com outro valor, as
+// que aparecem e as que somem.
+function compare(before, after, picks = {}) {
   const out = [];
   for (const vis of VISUALS) {
-    if (vis.type === "text") continue;
-    const b = new Map(aggregate(before, vis).map((d) => [d.key, d]));
-    const a = new Map(aggregate(after, vis).map((d) => [d.key, d]));
+    const pick = picks[vis.id];
+    const b = new Map(aggregate(before, vis, pick).map((d) => [d.key, d]));
+    const a = new Map(aggregate(after, vis, pick).map((d) => [d.key, d]));
     const keys = [...new Set([...a.keys(), ...b.keys()])];
     const changes = [];
     for (const k of keys) {
@@ -153,9 +227,42 @@ function compare(before, after) {
     }
     changes.sort((p, q) => Math.abs(q.after - q.before) - Math.abs(p.after - p.before));
     const total = (m) => [...m.values()].reduce((s, d) => s + d.value, 0);
-    out.push({ id: vis.id, title: vis.title, measure: vis.measure, before: total(b), after: total(a), changes });
+    out.push({ id: vis.id, title: effective(vis, pick).title, measure: vis.measure, before: total(b), after: total(a), changes });
   }
   return out;
+}
+
+// Os valores de uma coluna (para os filtros do Painel), e as linhas que passam nos filtros escolhidos:
+// f = { month: "aaaa-mm" | "", file: "", sorg: "" }.
+function valuesOf(table, col) {
+  const i = table.cols.indexOf(col);
+  const seen = new Map();
+  for (const r of table.rows) {
+    const v = i < 0 ? null : col === "Created On" ? monthOf(r[i]) : r[i] == null || r[i] === "" ? null : String(r[i]);
+    if (v != null) seen.set(v, (seen.get(v) || 0) + 1);
+  }
+  return [...seen.keys()].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+}
+function filterTable(table, f = {}) {
+  const at = (c) => table.cols.indexOf(c);
+  const iC = at("Created On"), iF = at("Arquivo Origem"), iS = at("SOrg.");
+  const rows = table.rows.filter((r) =>
+    (!f.month || (iC >= 0 && monthOf(r[iC]) === f.month)) &&
+    (!f.file || (iF >= 0 && String(r[iF] ?? "") === f.file)) &&
+    (!f.sorg || (iS >= 0 && String(r[iS] ?? "") === f.sorg)));
+  return { ...table, rows };
+}
+// O primeiro e o último dia de Created On da tabela ("12/01/2026", "31/07/2026"), ou null.
+function dateRange(table) {
+  const i = table.cols.indexOf("Created On");
+  let lo = null, hi = null;
+  if (i >= 0) for (const r of table.rows) {
+    const d = dayOf(r[i]);
+    if (!d) continue;
+    if (!lo || d < lo) lo = d;
+    if (!hi || d > hi) hi = d;
+  }
+  return lo ? [dayLabel(lo), dayLabel(hi)] : null;
 }
 
 // ---------- desenho ----------
@@ -174,17 +281,17 @@ function clip(s, px, max) {
 }
 const TITLE_H = 22;
 
-function frame(vis, inner) {
-  const title = vis.title ? `<div class="pbi-title">${escX(vis.title)}</div>` : "";
-  return `<div class="pbi-visual pbi-${vis.type}" data-visual="${vis.id}" style="left:${vis.x}px;top:${vis.y}px;width:${vis.w}px;height:${vis.h}px;z-index:${vis.z / 100}">${title}${inner}</div>`;
+function colorFor(spec, d, i) {
+  for (const [lit, color] of spec.colors || []) if (litKey(lit) === d.key) return color;
+  return spec.type === "pie" || spec.type === "donut" || spec.type === "treemap" ? DATA_COLORS[i % DATA_COLORS.length] : YELLOW;
 }
 
 // Pizza e rosca: começam às 12 horas, no sentido do relógio, com o rótulo de fora "categoria valor (percentual)".
-function pie(vis, data, w, h) {
+function pie(spec, data, w, h) {
   const total = data.reduce((s, d) => s + d.value, 0);
   if (!total) return "";
-  const labels = vis.labels !== false;
-  const texts = data.map((d) => `${catText(d.cat)} ${fmtInt(d.value)} (${fmtPct(d.value / total, vis.pct)})`);
+  const labels = spec.labels;
+  const texts = data.map((d) => `${catText(d.cat)} ${fmtInt(d.value)} (${fmtPct(d.value / total, spec.pct)})`);
   const cx = w / 2, cy = h / 2;
   // Como o Power BI: o círculo encolhe até o rótulo mais largo de cada lado caber ao lado dele.
   let r = labels ? h / 2 - 12 : h / 2 - 8;
@@ -200,17 +307,17 @@ function pie(vis, data, w, h) {
     });
   }
   r = Math.max(22, r);
-  const inner = vis.type === "donut" ? r * 0.5 : 0;
+  const inner = spec.type === "donut" ? r * 0.5 : 0;
   let a0 = 0;
   let paths = "";
   const marks = [];
   data.forEach((d, i) => {
     const sweep = (d.value / total) * Math.PI * 2;
     const a1 = a0 + sweep;
-    const color = colorFor(vis, d, i);
+    const color = colorFor(spec, d, i);
     const tip = escX(texts[i]);
     if (sweep >= Math.PI * 2 - 1e-9) {
-      paths += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="#fff" stroke-width="1"><title>${tip}</title></circle>`;
+      paths += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="${color === "#FFFFFF" ? "#E6E6E6" : "#fff"}" stroke-width="1"><title>${tip}</title></circle>`;
       if (inner) paths += `<circle cx="${cx}" cy="${cy}" r="${inner}" fill="#fff"/>`;
     } else {
       const p = (a, rad) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)];
@@ -263,10 +370,11 @@ function ticks(max, room = 150) {
 }
 const axisText = (v, top) => (top >= 1000 ? (v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " Mil" : fmtInt(v));
 
-function columns(vis, data, w, h) {
+// Colunas: eixo de valores à esquerda, o valor em cima de cada coluna (quando cabe, como no Power BI) e o nome
+// embaixo, em linhas nos espaços ou inclinado.
+function columns(spec, data, w, h) {
   if (!data.length) return "";
   const cats = data.map((d) => catText(d.cat));
-  // Nome que não cabe embaixo da coluna: quebra em linhas nos espaços; se ainda não couber, fica inclinado.
   const slot0 = (w - 50) / data.length;
   const wrapped = cats.map((c) => {
     const lines = [];
@@ -292,8 +400,8 @@ function columns(vis, data, w, h) {
   data.forEach((d, i) => {
     const x = left + slot * i + (slot - bw) / 2;
     const cat = cats[i];
-    s += `<rect x="${x.toFixed(1)}" y="${y(d.value).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(d.value)).toFixed(1)}" fill="${YELLOW}"><title>${escX(cat)}: ${fmtInt(d.value)}</title></rect>`;
-    s += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y(d.value) - 3).toFixed(1)}" text-anchor="middle" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
+    s += `<rect x="${x.toFixed(1)}" y="${y(d.value).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(d.value)).toFixed(1)}" fill="${colorFor({ ...spec, type: "column" }, d, i)}"><title>${escX(cat)}: ${fmtInt(d.value)}</title></rect>`;
+    if (textWidth(fmtInt(d.value), 10.67) <= slot) s += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y(d.value) - 3).toFixed(1)}" text-anchor="middle" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
     const cx = x + bw / 2, cy = y(0) + 12;
     s += rotate
       ? `<text transform="translate(${cx.toFixed(1)},${(cy - 4).toFixed(1)}) rotate(-45)" text-anchor="end" fill="#605E5C" style="${LABEL}">${escX(clip(cat, 10.67, bottom * 1.35))}</text>`
@@ -302,8 +410,27 @@ function columns(vis, data, w, h) {
   return s;
 }
 
+// Barras deitadas: nome à esquerda, valor no fim da barra.
+function bars(spec, data, w, h) {
+  if (!data.length) return "";
+  const max = Math.max(...data.map((d) => d.value));
+  const left = Math.min(w * 0.38, Math.max(...data.map((d) => textWidth(catText(d.cat), 10.67))) + 10);
+  const valueRoom = textWidth(fmtInt(max), 10.67) + 8;
+  const pw = Math.max(10, w - left - valueRoom - 4);
+  const rowH = Math.min(26, (h - 6) / data.length), bh = Math.max(2, rowH * 0.64);
+  let s = "";
+  data.forEach((d, i) => {
+    const y = 3 + rowH * i + (rowH - bh) / 2, bw = Math.max(1, (pw * d.value) / max);
+    const cat = catText(d.cat);
+    s += `<text x="${(left - 6).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" text-anchor="end" fill="#605E5C" style="${LABEL}">${escX(clip(cat, 10.67, left - 8))}</text>`;
+    s += `<rect x="${left.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${colorFor({ ...spec, type: "bars" }, d, i)}"><title>${escX(cat)}: ${fmtInt(d.value)}</title></rect>`;
+    if (rowH >= 9) s += `<text x="${(left + bw + 4).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
+  });
+  return s;
+}
+
 // Uma barra só: o total de Length, com o eixo de valores embaixo.
-function bar(vis, data, w, h) {
+function bar(spec, data, w, h) {
   const v = data.length ? data[0].value : 0;
   const t = ticks(v * 1.12, w);
   const top = t[t.length - 1] || 1;
@@ -319,7 +446,7 @@ function bar(vis, data, w, h) {
 }
 
 // Treemap "squarified": retângulos o mais perto possível de quadrados, o maior no canto de cima à esquerda.
-function treemap(vis, data, w, h) {
+function treemap(spec, data, w, h) {
   const total = data.reduce((s, d) => s + d.value, 0);
   if (!total) return "";
   const items = data.map((d, i) => ({ d, i, area: (d.value / total) * w * h }));
@@ -350,8 +477,8 @@ function treemap(vis, data, w, h) {
   if (row.length) layout(row);
   let s = "";
   for (const r of rects) {
-    const fill = colorFor(vis, r.d, r.i);
-    const ink = ["#000000", "#333333", "#666666"].includes(fill.toUpperCase()) ? "#FFFFFF" : BLACK;
+    const fill = colorFor(spec, r.d, r.i);
+    const ink = ["#000000", "#333333", "#666666", "#12239E", "#6B007B", "#744EC2"].includes(fill.toUpperCase()) ? "#FFFFFF" : BLACK;
     s += `<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" fill="${fill}" stroke="#fff" stroke-width="1"><title>${escX(catText(r.d.cat))}: ${fmtInt(r.d.value)}</title></rect>`;
     if (r.w > 16 && r.h > 14) s += `<text x="${(r.x + 4).toFixed(1)}" y="${(r.y + 13).toFixed(1)}" fill="${ink}" style="${LABEL}">${escX(clip(catText(r.d.cat), 10.67, r.w - 6))}</text>`;
     if (r.w > 16 && r.h > 28) s += `<text x="${(r.x + 4).toFixed(1)}" y="${(r.y + 26).toFixed(1)}" fill="${ink}" style="${LABEL}">${escX(clip(fmtInt(r.d.value), 10.67, r.w - 6))}</text>`;
@@ -360,42 +487,41 @@ function treemap(vis, data, w, h) {
 }
 
 // Funil: uma barra por categoria, centrada e proporcional à maior, com o nome à esquerda e o valor no meio.
-function funnel(vis, data, w, h) {
+function funnel(spec, data, w, h) {
   if (!data.length) return "";
-  const max = data[0].value;
-  const left = Math.min(w * 0.4, Math.max(...data.map((d) => textWidth(catText(d.cat), 13.33))) + 10);
+  const max = Math.max(...data.map((d) => d.value));
+  const px = data.length > 4 ? 10.67 : 13.33;
+  const left = Math.min(w * 0.4, Math.max(...data.map((d) => textWidth(catText(d.cat), px))) + 10);
   const pw = w - left - 6;
   const rowH = Math.min(36, (h - 6) / data.length);
   let s = "";
   data.forEach((d, i) => {
     const bw = Math.max(2, (pw * d.value) / max);
     const x = left + (pw - bw) / 2, y = 3 + rowH * i, bh = rowH * 0.8;
-    s += `<text x="${left - 6}" y="${(y + bh / 2 + 4.5).toFixed(1)}" text-anchor="end" fill="#605E5C" style="font-family:'Segoe UI',sans-serif;font-size:13.33px">${escX(clip(catText(d.cat), 13.33, left - 8))}</text>`;
-    s += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${YELLOW}"><title>${escX(catText(d.cat))}: ${fmtInt(d.value)}</title></rect>`;
-    s += `<text x="${(left + pw / 2).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" text-anchor="middle" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
+    s += `<text x="${left - 6}" y="${(y + bh / 2 + px / 3).toFixed(1)}" text-anchor="end" fill="#605E5C" style="font-family:'Segoe UI',sans-serif;font-size:${px}px">${escX(clip(catText(d.cat), px, left - 8))}</text>`;
+    s += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${colorFor({ ...spec, type: "funnel" }, d, i)}"><title>${escX(catText(d.cat))}: ${fmtInt(d.value)}</title></rect>`;
+    if (bh >= 9) s += `<text x="${(left + pw / 2).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" text-anchor="middle" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
   });
   return s;
 }
 
-const DRAW = { pie, donut: pie, column: columns, bar, treemap, funnel };
+const DRAW = { pie, donut: pie, column: columns, bars, bar, treemap, funnel };
 
-// A página inteira, como HTML (1280 × 720; quem mostra escala para caber).
-function render(table, opt = {}) {
-  let html = "";
-  for (const vis of VISUALS) {
-    if (vis.type === "text") {
-      const text = vis.text === "today" ? (opt.date || new Date().toLocaleDateString("pt-BR")) : vis.text;
-      html += `<div class="pbi-visual pbi-text" data-visual="${vis.id}" style="left:${vis.x}px;top:${vis.y}px;width:${vis.w}px;height:${vis.h}px;z-index:${vis.z / 100};${vis.style}">${escX(text)}</div>`;
-      continue;
-    }
-    const w = vis.w, h = vis.h - TITLE_H;
-    const body = DRAW[vis.type](vis, aggregate(table, vis), w, h);
-    html += frame(vis, `<svg class="pbi-plot" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escX(vis.title)}">${body}</svg>`);
-  }
-  return html;
+// Um visual desenhado em w × h px (só a área do gráfico, sem o título): o SVG e o que mostra.
+function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
+  const e = effective(vis, pick);
+  const data = aggregate(table, vis, pick);
+  const spec = { ...e, labels: e.labels };
+  let body = DRAW[e.type](spec, data, w, h);
+  if (!body && !vis.measure) body = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#605E5C" style="${LABEL}">Sem valores</text>`;
+  return {
+    title: e.title, type: e.type, col: e.col, own: e.own, changed: e.changed, data,
+    svg: `<svg class="pbi-plot" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escX(e.title)}">${body}</svg>`
+  };
 }
 
-const api = { PAGE, VISUALS, theme, modelValue, aggregate, compare, totals, render, fmtInt };
+const api = { VISUALS, FIELDS, TYPES, TITLE_H, theme, modelValue, effective, filterText, aggregate, compare, totals, kpis,
+  valuesOf, filterTable, dateRange, monthLabel, visual, fmtInt };
 root.CBA_DASH = api;
 if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

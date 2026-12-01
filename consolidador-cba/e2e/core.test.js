@@ -191,9 +191,54 @@ test("painel: Total Length é a coluna lenght do Power BI (MOD_LEN × KWMENG ÷ 
   const changed = DASH.compare(dashTable, after).filter((c) => c.changes.length).map((c) => c.id);
   assert.deepStrictEqual(changed, ["pitch", "cards", "curve", "voltage", "length"]);
   assert.deepStrictEqual(DASH.totals(after), { rows: 6, qty: 15, length: len.value + 5 });
-  assert.strictEqual((DASH.render(after, { date: "01/12/2026" }).match(/class="pbi-visual/g) || []).length, 16);
+  assert.strictEqual(DASH.VISUALS.length, 14);
+  assert.strictEqual(DASH.VISUALS.reduce((s, v) => s + v.span * (v.rows || 1), 0), 60 * 4, "a grade fecha 4 linhas de 60 colunas");
   assert.strictEqual(DASH.theme(1, 0.6), "#999999");
   assert.strictEqual(DASH.theme(0, -0.5), "#808080");
+});
+
+test("painel: outra coluna e outro tipo no visual, como no painel Visualizações do Power BI", () => {
+  const t = {
+    cols: ["Order Quantity", "AT_MCP2_PIT_M", "Created On", "Arquivo Origem", "SOrg.", "CC_VBAP_MATNR"],
+    rows: [[2, "60", 46200, "jun.xlsx", "BR10", "A"], [3, "90", "05/07/2026", "jul.xlsx", "BR10", "B"], [1, null, 46201, "jun.xlsx", "BR20", "C"],
+      [4, "120", null, "jul.xlsx", "BR10", "A"]]
+  };
+  const pitch = vis("pitch");
+  // a coluna do próprio visual, com o filtro do .pbix (sem 120 e sem em branco)
+  assert.deepStrictEqual(DASH.aggregate(t, pitch).map((d) => [d.cat, d.value]), [["90", 3], ["60", 2]]);
+  // outra coluna: sem o filtro do visual; (Em branco) só quando pedido
+  assert.deepStrictEqual(DASH.aggregate(t, pitch, { col: "SOrg." }).map((d) => [d.cat, d.value]), [["BR10", 9], ["BR20", 1]]);
+  assert.deepStrictEqual(DASH.aggregate(t, pitch, { col: "AT_MCP2_PIT_M" }).map((d) => d.cat), ["90", "60"], "a própria coluna volta ao filtro do .pbix");
+  assert.deepStrictEqual(DASH.aggregate(t, vis("bf"), { col: "AT_MCP2_PIT_M", blank: true }).map((d) => [d.cat, d.value]), [["120", 4], ["90", 3], ["60", 2], [null, 1]]);
+  // Created On por mês, em ordem de data (número do Excel ou texto dd/mm/aaaa)
+  assert.deepStrictEqual(DASH.aggregate(t, pitch, { col: "Created On" }).map((d) => [d.cat, d.value]), [["jun/2026", 3], ["jul/2026", 3]]);
+  // muitos valores: os 15 maiores e Outros
+  const many = { cols: ["Order Quantity", "Material"], rows: Array.from({ length: 20 }, (_, i) => [20 - i, "M" + i]) };
+  const agg = DASH.aggregate(many, pitch, { col: "Material" });
+  assert.strictEqual(agg.length, 16);
+  assert.deepStrictEqual([agg[15].cat, agg[15].value], ["Outros (5)", 15]);
+  // tipo e título
+  const v = DASH.visual(t, pitch, { col: "SOrg.", type: "bars" }, 300, 150);
+  assert.strictEqual(v.title, "SOrg.");
+  assert.strictEqual(v.type, "bars");
+  assert.ok(v.changed && v.svg.includes(">BR10<") && v.svg.includes('viewBox="0 0 300.0 150.0"'), v.svg);
+  assert.ok(!DASH.visual(t, pitch).changed);
+  assert.strictEqual(DASH.effective(vis("length"), { col: "SOrg.", type: "pie" }).type, "bar", "Total Length é uma medida: não muda");
+  assert.strictEqual(DASH.filterText(pitch), "AT_MCP2_PIT_M não é 120 nem (Em branco)");
+  assert.strictEqual(DASH.filterText(vis("cards")), "AT_MCP2_CTR_CRD_TYP é DC, MC2 ou NA");
+  for (const [type] of DASH.TYPES) assert.ok(DASH.visual(t, vis("cards"), { col: "Arquivo Origem", type }).svg.includes("jul.xlsx"), type);
+});
+
+test("painel: filtros de período, arquivo e SOrg., e o intervalo de datas", () => {
+  const t = { cols: ["Order Quantity", "Created On", "Arquivo Origem", "SOrg."],
+    rows: [[2, 46200, "jun.xlsx", "BR10"], [3, "05/07/2026", "jul.xlsx", "BR10"], [1, 46201, "jun.xlsx", "BR20"]] };
+  assert.deepStrictEqual(DASH.valuesOf(t, "Created On"), ["2026-06", "2026-07"]);
+  assert.deepStrictEqual(DASH.valuesOf(t, "SOrg."), ["BR10", "BR20"]);
+  assert.strictEqual(DASH.filterTable(t, { month: "2026-06" }).rows.length, 2);
+  assert.strictEqual(DASH.filterTable(t, { month: "2026-06", sorg: "BR10" }).rows.length, 1);
+  assert.strictEqual(DASH.filterTable(t, { file: "jul.xlsx" }).rows.length, 1);
+  assert.deepStrictEqual(DASH.dateRange(t), ["27/06/2026", "05/07/2026"]);
+  assert.strictEqual(DASH.monthLabel("2026-07"), "jul/2026");
 });
 
 console.log(`\n${passed} ok, ${failed} com falha`);

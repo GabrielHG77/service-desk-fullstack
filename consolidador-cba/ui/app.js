@@ -178,6 +178,8 @@ class NativeBridge {
   gravar(body) { return this.json("POST", "/api/planilha/gravar", body); }
   // O mesmo pedido do Gravar, feito numa cópia na memória: o que mudaria e o painel antes e depois (dash.go).
   conferir(body) { return this.json("POST", "/api/planilha/conferir", body); }
+  // A tabela que o Power BI lê, da planilha como está, para o Painel (dash.go).
+  painel() { return this.json("GET", "/api/planilha/painel"); }
   // A atualização do próprio app (update.go): o que há, e Reiniciar agora.
   update() { return this.json("GET", "/api/update"); }
   applyUpdate() { return this.json("POST", "/api/update/aplicar"); }
@@ -238,10 +240,11 @@ class AppModel {
     this.planilha = null;      // { path, exists, rows, keys: Map "doc|item" -> arquivo, error }
     this.show = "all";         // all | new | saved: filtro da tabela
     this.confirm = null;       // pergunta aberta antes de regravar
-    this.conference = null;    // Conferir sem gravar: { loading } ou { before, after, result, changes, view }
+    this.conference = null;    // Conferir sem gravar: { loading } ou { before, after, result, view }
+    this.painel = null;        // Painel: { loading } ou { table, filters } ou { error }
     this.update = null;        // a atualização do app: { current, latest, ready, busy, previous, error }
     observable(this, ["phase", "mode", "kind", "available", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
-      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm", "conference", "update"]);
+      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm", "conference", "painel", "update"]);
   }
 
   // Como .task {}: roda uma vez quando a tela aparece.
@@ -262,7 +265,8 @@ class AppModel {
         backup: c.backup !== false,
         theme: themeOf(c.theme),
         kind: c.kind === "boq" ? "boq" : "sap",
-        autoUpdate: c.autoUpdate !== false
+        autoUpdate: c.autoUpdate !== false,
+        visuals: c.visuals && typeof c.visuals === "object" ? c.visuals : {}
       };
       this.watchUpdates();
       this.kind = this.settings.kind;
@@ -472,7 +476,7 @@ class AppModel {
     this.saveTimer = setTimeout(() => this.native.saveConfig(this.settings).catch((err) => this.notify(err.message, "error")), 300);
     // Só o que muda a tabela aberta a refaz: a lista do outro processo, o tema e a cópia .bak não.
     const other = this.kind === "boq" ? ["columns", "extras", "sheet", "repeated"] : ["boqColumns", "boqExtras"];
-    if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme" || k === "kind" || k === "autoUpdate" || other.includes(k))) return;
+    if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme" || k === "kind" || k === "autoUpdate" || k === "visuals" || other.includes(k))) return;
     // A chave ou o campo mudam na hora; a tabela é refeita logo depois, para a tela poder mostrar a mudança antes
     // (com os arquivos do SAP, refazer leva um ou dois segundos, e com as características fora da lista, mais).
     this.busy = true;
@@ -480,7 +484,21 @@ class AppModel {
     clearTimeout(this.applyTimer);
     this.applyTimer = setTimeout(() => this.consolidate(), 40);
   }
-  resetSettings() { this.updateSettings(CBA.defaultSettings()); }
+  resetSettings() { this.updateSettings({ ...CBA.defaultSettings(), visuals: {} }); }
+
+  // O que um gráfico do painel mostra (painel Visualizações): outra coluna, outro tipo, o (Em branco); null volta ao
+  // do Power BI. Vale para o Conferir e para o Painel, e fica guardado nos ajustes.
+  pickVisual(id, patch) {
+    const vis = CBA_DASH.VISUALS.find((v) => v.id === id);
+    if (!vis) return;
+    const all = { ...(this.settings.visuals || {}) };
+    const next = patch ? { ...all[id], ...patch } : {};
+    if (!next.col || next.col === vis.col) { delete next.col; delete next.blank; }
+    if (!next.type || next.type === vis.type) delete next.type;
+    if (!next.blank) delete next.blank;
+    if (Object.keys(next).length) all[id] = next; else delete all[id];
+    this.updateSettings({ visuals: all });
+  }
 
   // O programa procura versão nova sozinho; a tela só acompanha (a cada 15 s, uma pergunta local) e, depois de uma
   // atualização, avisa uma vez de qual versão veio.
@@ -725,11 +743,29 @@ class AppModel {
     try {
       const out = await this.native.conferir(this.request(rows, false));
       if (!this.conference) return; // fechou antes de chegar
-      this.conference = { ...out, changes: CBA_DASH.compare(out.before, out.after), view: "after", rows: rows.length };
+      this.conference = { ...out, view: "after", rows: rows.length };
     } catch (err) {
       this.conference = null;
       this.notify(err.message, "error");
     }
+  }
+
+  // Painel: os gráficos com a planilha como está, com filtros. Nada é gravado.
+  async openPainel() {
+    const pl = this.planilha;
+    if (!pl || pl.error || !pl.exists) return;
+    const filters = (this.painel && this.painel.filters) || {};
+    this.painel = { loading: true, filters, table: this.painel && this.painel.table };
+    try {
+      const table = await this.native.painel();
+      if (!this.painel) return; // fechou antes de chegar
+      this.painel = { table, filters, at: new Date() };
+    } catch (err) {
+      if (this.painel) this.painel = { error: err.message, filters };
+    }
+  }
+  setPainelFilters(patch) {
+    if (this.painel && this.painel.table) this.painel = { ...this.painel, filters: patch ? { ...this.painel.filters, ...patch } : {} };
   }
 
   async gravar(confirmed = false) {
@@ -1066,6 +1102,10 @@ function Toolbar(model) {
     conf.disabled = !hasRows || model.busy || model.mode !== "folder" || !pl || !!pl.error;
     conf.title = model.mode === "sample" ? "Os dados de exemplo não são gravados nem conferidos."
       : !pl ? "Escolha a planilha primeiro." : "Faz tudo o que o Gravar faria, numa cópia na memória, e mostra o painel do Power BI hoje e depois de gravar. A planilha não é tocada.";
+    const pb = $("painel-btn");
+    pb.disabled = !pl || !!pl.error || !pl.exists;
+    pb.title = !pl ? "Escolha a planilha primeiro." : pl.error ? pl.error : !pl.exists ? "A planilha ainda não existe: ela é criada na primeira gravação."
+      : "Os gráficos do Power BI com a planilha de hoje, com filtros. Nada é gravado.";
     primary.dataset.action = action;
     primary.innerHTML = (label === "Planilha em dia" ? icon("ok") : "") + `<span>${esc(label)}</span>`;
     primary.disabled = !enabled || model.busy;
@@ -1127,7 +1167,7 @@ function Stats(model) {
     const warns = msgs.filter((m) => m.level === "warn").length;
     const attention = errors + warns;
     const tint = errors ? "tint-red" : warns ? "tint-orange" : "";
-    const stat = (label, value, cls = "", note = "") => `<div class="card stat"><span>${label}</span><strong class="${cls}">${value}</strong>${note ? `<small>${note}</small>` : ""}</div>`;
+    const stat = (label, value, cls = "", note = "") => `<div class="card stat${cls === "tint-blue" ? " hot" : ""}"><span>${label}</span><strong class="${cls}">${value}</strong>${note ? `<small>${note}</small>` : ""}</div>`;
     const one = !all && model.selection.length === 1 ? model.selection[0] : null;
     const file = one ? model.files.find((f) => f.rel === one) : null;
     const SITUATION = { ok: ["Lido", "tint-green"], warn: ["Lido com aviso", "tint-orange"], error: ["Não lido", "tint-red"], temp: ["Ignorado", ""] };
@@ -1443,73 +1483,229 @@ function TableBar(model) {
   });
 }
 
-// Conferir sem gravar: a página do Power BI (dash.js) com a planilha de hoje ou com a de depois de gravar, escalada
-// para caber, e ao lado o que muda em cada gráfico. Passar o mouse num item da lista destaca o gráfico.
-function ConferenciaSheet(model) {
-  const back = $("conferencia"), stage = $("dash-stage"), page = $("dash-page"), side = $("dash-changes");
-  const fit = () => {
-    const w = stage.clientWidth - 28, h = stage.clientHeight - 28;
-    page.style.transform = `translate(-50%, -50%) scale(${Math.max(0.2, Math.min(w / CBA_DASH.PAGE.width, h / CBA_DASH.PAGE.height))})`;
+// Os gráficos do Power BI numa grade, cada um desenhado no tamanho que tem na tela (o texto fica legível, como no
+// Power BI); clicar num abre o painel Visualizações do lado, para escolher a coluna e o tipo de gráfico.
+// opts.table() é a tabela a desenhar (ou null); opts.badge(id), o que o título mostra à direita (o que muda ao gravar).
+function Board(model, grid, pane, opts) {
+  const VIS = new Map(CBA_DASH.VISUALS.map((v) => [v.id, v]));
+  const board = grid.closest(".board");
+  let active = null;
+  const cards = new Map();
+  grid.innerHTML = CBA_DASH.VISUALS.map((v) =>
+    `<div class="pbi-card${v.rows ? " tall" : ""}" role="button" tabindex="0" data-visual="${v.id}" aria-pressed="false"` +
+    ` style="--span:${v.span};--rows:${v.rows || 1};--ratio:${v.w} / ${v.h - CBA_DASH.TITLE_H}">` +
+    `<div class="pbi-title"><span class="t">${esc(v.title)}</span></div><div class="pbi-box"></div></div>`).join("");
+  for (const card of grid.children) cards.set(card.dataset.visual, { card, box: card.querySelector(".pbi-box"), title: card.querySelector(".pbi-title") });
+  const picks = () => model.settings.visuals || {};
+
+  function draw(id) {
+    const c = cards.get(id), vis = VIS.get(id), table = opts.table();
+    const w = c.box.clientWidth, h = c.box.clientHeight;
+    if (!table) { c.box.innerHTML = ""; c.box.dataset.size = ""; return; }
+    if (!w || !h) return; // escondido: desenha quando aparecer
+    // Abaixo do tamanho do .pbix o gráfico encolhe até 80 % do texto; menor que isso, o desenho se ajeita ao espaço.
+    const scale = Math.max(0.8, Math.min(1, w / vis.w));
+    const out = CBA_DASH.visual(table, vis, picks()[id], w / scale, h / scale);
+    c.box.innerHTML = out.svg;
+    const badge = opts.badge(id);
+    c.title.innerHTML = `<span class="t" title="${esc(out.title)}">${esc(out.title)}</span>${badge ? `<span class="delta">${esc(badge)}</span>` : ""}`;
+    c.card.classList.toggle("changed", !!badge);
+    c.card.setAttribute("aria-label", `${out.title}${badge ? `, muda ao gravar: ${badge}` : ""}. Clique para escolher a coluna e o tipo de gráfico.`);
+  }
+  const drawAll = () => { for (const id of cards.keys()) draw(id); renderPane(); };
+  const ro = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      const id = e.target.parentElement.dataset.visual, key = `${Math.round(e.contentRect.width)}x${Math.round(e.contentRect.height)}`;
+      if (e.target.dataset.size !== key) { e.target.dataset.size = key; draw(id); }
+    }
+  });
+  for (const c of cards.values()) ro.observe(c.box);
+
+  function select(id) {
+    active = active === id ? null : id;
+    for (const [k, c] of cards) { c.card.classList.toggle("active", k === active); c.card.setAttribute("aria-pressed", String(k === active)); }
+    renderPane();
+    if (active) pane.querySelector("button, input")?.focus({ preventScroll: true });
+  }
+  grid.addEventListener("click", (ev) => { const c = ev.target.closest("[data-visual]"); if (c) select(c.dataset.visual); });
+  grid.addEventListener("keydown", (ev) => {
+    const c = ev.target.closest("[data-visual]");
+    if (c && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); select(c.dataset.visual); }
+  });
+
+  function renderPane() {
+    pane.hidden = !active;
+    if (!active) return;
+    const vis = VIS.get(active), pick = picks()[active], e = CBA_DASH.effective(vis, pick);
+    const typeName = (CBA_DASH.TYPES.find((t) => t[0] === e.type) || [, "Barra"])[1];
+    let h = `<div class="viz-head"><div><h2>Visualizações</h2><p>${esc(e.title)} · ${esc(typeName)}</p></div>` +
+      `<button class="btn icon small" type="button" data-pane="close" aria-label="Fechar o painel Visualizações" title="Fechar (Esc)"><svg class="sym" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button></div>`;
+    if (vis.measure) {
+      h += `<div class="viz-section"><p>Total Length soma a coluna calculada lenght do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000. É uma medida: não tem coluna nem tipo de gráfico para escolher.</p></div>`;
+      pane.innerHTML = h;
+      return;
+    }
+    h += `<div class="viz-section"><span class="h">Tipo de gráfico</span><div class="viz-types">` +
+      CBA_DASH.TYPES.map(([id, label]) => `<button type="button" data-type="${id}" aria-pressed="${id === e.type}">${label}</button>`).join("") + `</div></div>`;
+    h += `<fieldset class="viz-section viz-fields"><legend class="h">Eixo: a coluna da List1 que o gráfico mostra</legend>` +
+      CBA_DASH.FIELDS.map(([code, label]) => `<label class="${code === e.col ? "on" : ""}"><input type="radio" name="col-${pane.id}" data-col="${esc(code)}"${code === e.col ? " checked" : ""}>` +
+        `<span class="n">${esc(label)}${code === vis.col ? " ·  do Power BI" : ""}</span><code title="${esc(code)}">${esc(code)}</code></label>`).join("") + `</fieldset>`;
+    h += `<div class="viz-section"><span class="h">Filtro do visual</span>` + (e.own
+      ? `<p>${esc(CBA_DASH.filterText(vis))}</p>`
+      : `<label class="viz-check"><input type="checkbox" data-blank${e.blank ? " checked" : ""}>Mostrar (Em branco)</label>`) + `</div>`;
+    h += `<div class="viz-section"><span class="h">Valores</span><span class="viz-value">Soma de Order Quantity</span></div>`;
+    if (e.changed) h += `<div class="viz-section"><button class="btn" type="button" data-pane="reset">Voltar ao gráfico do Power BI</button></div>`;
+    pane.innerHTML = h;
+  }
+  pane.addEventListener("click", (ev) => {
+    const t = ev.target.closest("[data-type]");
+    if (t && active) return model.pickVisual(active, { type: t.dataset.type });
+    const b = ev.target.closest("[data-pane]");
+    if (b && b.dataset.pane === "close" && active) { const id = active; select(id); cards.get(id).card.focus(); }
+    else if (b && b.dataset.pane === "reset" && active) model.pickVisual(active, null);
+  });
+  pane.addEventListener("change", (ev) => {
+    if (!active) return;
+    if (ev.target.dataset.col) model.pickVisual(active, { col: ev.target.dataset.col });
+    else if (ev.target.hasAttribute("data-blank")) model.pickVisual(active, { blank: ev.target.checked });
+  });
+
+  return {
+    drawAll,
+    busy(text) { board.classList.toggle("busy", !!text); board.dataset.busy = text || ""; },
+    light(id) { for (const [k, c] of cards) c.card.classList.toggle("lit", k === id); },
+    show(id) { const c = cards.get(id); if (c) { c.card.scrollIntoView({ block: "nearest", behavior: "smooth" }); if (active !== id) select(id); } },
+    // Esc fecha primeiro o painel Visualizações; devolve se havia algo para fechar.
+    closePane() { if (!active) return false; const id = active; select(id); cards.get(id).card.focus(); return true; },
+    reset() { if (active) select(active); }
   };
-  new ResizeObserver(fit).observe(stage);
-  // Length com uma casa, para uma diferença pequena não sumir no arredondamento; o resto inteiro, como no painel.
-  const num = (n, m) => n.toLocaleString("pt-BR", { maximumFractionDigits: m === "lenght" ? 1 : 0 });
-  const delta = (a, b, m) => { const d = a - b; return (d > 0 ? "+" : d < 0 ? "−" : "") + num(Math.abs(d), m); };
-  let drawn = null;
-  model.observe(["conference"], () => {
+}
+
+const num = (n, measure) => n.toLocaleString("pt-BR", { maximumFractionDigits: measure === "lenght" ? 1 : 0 });
+const signed = (d, measure) => (d > 0 ? "+" : d < 0 ? "−" : "") + num(Math.abs(d), measure);
+const ARROW = '<svg class="arrow" viewBox="0 0 14 10" aria-hidden="true"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const boards = {};
+
+// Conferir sem gravar: os gráficos com a planilha de hoje ou com a de depois de gravar, os totais de antes e depois e,
+// embaixo, o que muda em cada gráfico. Passar o mouse num item destaca o gráfico; clicar leva até ele.
+function ConferenciaView(model) {
+  const view = $("conferencia"), side = $("dash-changes");
+  let deltas = new Map();
+  const board = boards.conf = Board(model, $("dash-page"), $("dash-pane"), {
+    table: () => { const c = model.conference; return c && !c.loading ? (c.view === "after" ? c.after : c.before) : null; },
+    badge: (id) => deltas.get(id) || ""
+  });
+  let lastFocus = null;
+  model.observe(["conference", "settings"], () => {
     const c = model.conference;
-    back.hidden = !c;
-    if (!c) { drawn = null; return; }
+    if (c && view.hidden) { lastFocus = document.activeElement; view.querySelector(".page-scroll").scrollTop = 0; }
+    view.hidden = !c;
+    if (!c) { board.reset(); if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); lastFocus = null; return; }
     for (const b of document.querySelectorAll("#dash-view [data-view]")) {
       b.setAttribute("aria-checked", String(b.dataset.view === c.view));
       b.disabled = !!c.loading;
     }
     $("dash-gravar").disabled = !!c.loading || !c.rows;
-    stage.classList.toggle("busy", !!c.loading);
-    stage.dataset.busy = "Conferindo: fazendo o Gravar numa cópia na memória…";
+    $("dash-panel-title").textContent = c.view === "after" ? "Painel do Power BI depois de gravar" : "Painel do Power BI hoje";
+    board.busy(c.loading ? "Conferindo: fazendo o Gravar numa cópia na memória…" : "");
     if (c.loading) {
-      $("dash-sub").textContent = "Nada é gravado.";
-      if (!page.innerHTML) page.innerHTML = CBA_DASH.render({ cols: [], rows: [] });
+      $("dash-sub").textContent = "Nada é gravado: o Gravar é feito numa cópia na memória.";
+      $("dash-totals").innerHTML = "";
       side.innerHTML = "";
-      fit();
+      deltas = new Map();
+      board.drawAll();
       return;
     }
     const r = c.result;
-    const what = [r.added && plural(r.added, "item novo", "itens novos"), r.completed && plural(r.completed, "a completar", "a completar"),
-      r.updated && plural(r.updated, "a atualizar", "a atualizar")].filter(Boolean).join(", ");
-    $("dash-sub").textContent = `Nada foi gravado. Gravar faria: ${what || "nada (a planilha já está em dia)"} · ${plural(c.after.rows.length, "linha", "linhas")} depois${c.after.sheet ? ` na aba ${c.after.sheet}` : ""}.`;
-    const key = c.view + "|" + (c.view === "after" ? c.after.rows.length : c.before.rows.length);
-    if (drawn !== c || page.dataset.key !== key) {
-      page.innerHTML = CBA_DASH.render(c.view === "after" ? c.after : c.before);
-      page.dataset.key = key;
-      drawn = c;
-    }
-    fit();
-    const changed = c.changes.filter((g) => g.changes.length);
+    const what = [r.added && `<b>${plural(r.added, "item novo", "itens novos")}</b>`, r.completed && `<b>${fmtInt(r.completed)} a completar</b>`,
+      r.updated && `<b>${fmtInt(r.updated)} a atualizar</b>`].filter(Boolean).join(", ");
+    $("dash-sub").innerHTML = `Nada foi gravado. Gravar faria: ${what || "nada (a planilha já está em dia)"}${c.after.sheet ? ` na aba ${esc(c.after.sheet)}` : ""}. A planilha e a cópia .bak não foram tocadas.`;
+    const changes = CBA_DASH.compare(c.before, c.after, model.settings.visuals || {}).filter((g) => g.changes.length);
+    deltas = new Map(changes.map((g) => [g.id, signed(g.after - g.before, g.measure)]));
     const tb = CBA_DASH.totals(c.before), ta = CBA_DASH.totals(c.after);
-    let h = `<h3>Hoje → depois de gravar</h3><div class="totals">` +
-      `<div><span>Linhas na planilha</span><span class="num">${fmtInt(tb.rows)} → ${fmtInt(ta.rows)}</span></div>` +
-      `<div><span>Order Quantity (todas as linhas)</span><span class="num">${num(tb.qty)} → ${num(ta.qty)}</span></div>` +
-      `<div><span>Total Length (m)</span><span class="num">${num(tb.length, "lenght")} → ${num(ta.length, "lenght")}</span></div></div>`;
-    if (!changed.length) h += `<p class="same">Nenhum gráfico muda: o painel depois de gravar é igual ao de hoje.</p>`;
-    for (const g of changed) {
-      const items = g.changes.slice(0, 12).map((x) => {
+    const card = (label, b, a, measure, hot) => {
+      const d = a - b;
+      return `<div class="card total${hot && d ? " hot" : ""}"><div class="label">${label}</div><div class="values"><span class="was">${num(b, measure)}</span>${ARROW}` +
+        `<span class="now">${num(a, measure)}</span><span class="delta${d < 0 ? " down" : d ? "" : " same"}">${d ? signed(d, measure) : "igual"}</span></div></div>`;
+    };
+    $("dash-totals").innerHTML = card("Linhas na planilha", tb.rows, ta.rows, null, true) + card("Order Quantity (todas as linhas)", tb.qty, ta.qty) +
+      card("Total Length (m)", tb.length, ta.length, "lenght") + card("Itens completados", 0, r.completed || 0) +
+      card("Itens atualizados (SAP por cima da lista BoQ)", 0, r.updated || 0);
+    board.drawAll();
+    let h = `<h2>O que muda</h2>`;
+    if (!changes.length) h += `<p>Nenhum gráfico muda: o painel depois de gravar é igual ao de hoje.</p>`;
+    for (const g of changes) {
+      const items = g.changes.slice(0, 8).map((x) => {
         const cat = g.measure === "lenght" ? "Total" : x.cat == null ? "(Em branco)" : String(x.cat);
         const d = x.after - x.before;
-        return `<li><span>${esc(cat)}</span><span class="num">${num(x.before, g.measure)} → ${num(x.after, g.measure)} <span class="${d > 0 ? "up" : "down"}">${delta(x.after, x.before, g.measure)}</span></span></li>`;
+        return `<li><span class="cat" title="${esc(cat)}">${esc(cat)}</span><span class="num">${num(x.before, g.measure)} → ${num(x.after, g.measure)}</span><span class="d${d < 0 ? " down" : ""}">${signed(d, g.measure)}</span></li>`;
       }).join("");
-      const more = g.changes.length > 12 ? `<li class="same">e mais ${fmtInt(g.changes.length - 12)}</li>` : "";
-      h += `<div class="group" data-lit="${g.id}"><strong>${esc(g.title)}</strong><ul>${items}${more}</ul></div>`;
+      const more = g.changes.length > 8 ? `<li class="more">e mais ${fmtInt(g.changes.length - 8)}</li>` : "";
+      h += `<div class="card change" data-lit="${g.id}" title="Mostrar o gráfico"><strong>${esc(g.title)}</strong><ul>${items}${more}</ul></div>`;
     }
+    if (changes.length) h += `<p>Os outros gráficos ficam iguais depois de gravar.</p>`;
     side.innerHTML = h;
   });
   $("dash-view").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-view]");
     if (b && model.conference && !model.conference.loading) model.conference = { ...model.conference, view: b.dataset.view };
   });
-  const light = (id) => { for (const el of page.querySelectorAll(".pbi-visual")) el.classList.toggle("lit", el.dataset.visual === id); };
-  side.addEventListener("mouseover", (ev) => { const g = ev.target.closest("[data-lit]"); light(g ? g.dataset.lit : null); });
-  side.addEventListener("mouseleave", () => light(null));
+  side.addEventListener("mouseover", (ev) => { const g = ev.target.closest("[data-lit]"); board.light(g ? g.dataset.lit : null); });
+  side.addEventListener("mouseleave", () => board.light(null));
+  side.addEventListener("click", (ev) => { const g = ev.target.closest("[data-lit]"); if (g) board.show(g.dataset.lit); });
+}
+
+// Painel: os gráficos do Power BI com a planilha de hoje, sem gravar nada, com filtros de período, arquivo e SOrg.
+function PainelView(model) {
+  const view = $("painel");
+  let table = null, filtered = null, options = null;
+  const board = boards.painel = Board(model, $("painel-page"), $("painel-pane"), { table: () => filtered, badge: () => "" });
+  const opt = (v, label, sel) => `<option value="${esc(v)}"${v === sel ? " selected" : ""}>${esc(label)}</option>`;
+  let lastFocus = null;
+  model.observe(["painel", "settings", "planilha"], () => {
+    const p = model.painel;
+    if (p && view.hidden) { lastFocus = document.activeElement; view.querySelector(".page-scroll").scrollTop = 0; }
+    view.hidden = !p;
+    if (!p) { board.reset(); filtered = null; if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); lastFocus = null; return; }
+    board.busy(p.loading ? "Lendo a planilha…" : "");
+    const f = p.filters || {};
+    if (p.error) {
+      table = filtered = null;
+      $("painel-sub").textContent = p.error;
+      $("painel-kpis").innerHTML = "";
+      $("painel-note").textContent = "";
+      board.drawAll();
+      return;
+    }
+    if (!p.table) return;
+    if (p.table !== table) {
+      table = p.table;
+      options = { months: CBA_DASH.valuesOf(table, "Created On"), files: CBA_DASH.valuesOf(table, "Arquivo Origem"), sorgs: CBA_DASH.valuesOf(table, "SOrg.") };
+    }
+    $("f-month").innerHTML = opt("", options.months.length > 1 ? `Todos (${CBA_DASH.monthLabel(options.months[0])} – ${CBA_DASH.monthLabel(options.months[options.months.length - 1])})` : "Todos", f.month || "") +
+      options.months.map((m) => opt(m, CBA_DASH.monthLabel(m), f.month)).join("");
+    $("f-file").innerHTML = opt("", `Todos (${plural(options.files.length, "arquivo", "arquivos")})`, f.file || "") + options.files.map((x) => opt(x, x, f.file)).join("");
+    $("f-sorg").innerHTML = opt("", "Todas", f.sorg || "") + options.sorgs.map((x) => opt(x, x, f.sorg)).join("");
+    $("f-clear").hidden = !(f.month || f.file || f.sorg);
+    filtered = CBA_DASH.filterTable(table, f);
+    const pl = model.planilha;
+    const range = CBA_DASH.dateRange(filtered);
+    $("painel-sub").textContent = [`${table.sheet ? `Aba ${table.sheet} de ` : ""}${pl ? baseName(pl.path) : "a planilha"}`,
+      plural(filtered.rows.length, "linha", "linhas") + (filtered.rows.length !== table.rows.length ? ` de ${fmtInt(table.rows.length)}` : ""),
+      range ? `Created On de ${range[0]} a ${range[1]}` : "", "clique num gráfico para escolher a coluna"].filter(Boolean).join(" · ");
+    const k = CBA_DASH.kpis(filtered);
+    const kpi = (label, v, hot, m) => `<div class="card total${hot ? " hot" : ""}"><div class="label">${label}</div><div class="values"><span class="now">${num(v, m)}</span></div></div>`;
+    $("painel-kpis").innerHTML = kpi("Módulos (18 materiais AT)", k.modules, true) + kpi("Voltage RD 24 V", k.voltage) +
+      kpi("Sensores (P+F e SICK)", k.sensors) + kpi("Total Length (m)", k.length, false, "lenght");
+    $("painel-note").textContent = `Números da ${table.sheet ? `aba ${table.sheet}` : "planilha"}, com as cores e os filtros de cada gráfico do relatório. Uma coluna escolhida no painel Visualizações com muitos valores mostra os ${15} maiores e "Outros".`;
+    board.drawAll();
+  });
+  $("painel-filters").addEventListener("change", (ev) => {
+    const key = { "f-month": "month", "f-file": "file", "f-sorg": "sorg" }[ev.target.id];
+    if (key) model.setPainelFilters({ [key]: ev.target.value });
+  });
+  $("painel-filters").addEventListener("submit", (ev) => ev.preventDefault());
+  $("f-clear").addEventListener("click", () => model.setPainelFilters(null));
 }
 
 // A faixa da versão nova: aparece quando o programa já baixou e conferiu a atualização.
@@ -1574,7 +1770,8 @@ function mount(model) {
   PlanilhaCard(model);
   TableBar(model);
   ConfirmAlert(model);
-  ConferenciaSheet(model);
+  ConferenciaView(model);
+  PainelView(model);
   UpdateBar(model);
   Toast(model);
 
@@ -1592,6 +1789,9 @@ function mount(model) {
     conferir: () => model.conferir(),
     "apply-update": () => model.applyUpdate(),
     "close-conferencia": () => { model.conference = null; },
+    painel: () => model.openPainel(),
+    "painel-refresh": () => model.openPainel(),
+    "close-painel": () => { model.painel = null; },
     "conferencia-gravar": () => { model.conference = null; model.gravar(); },
     csv: () => model.exportFile("csv"),
     copy: () => model.copyTable(),
@@ -1614,7 +1814,8 @@ function mount(model) {
     else if (ev.ctrlKey && k === "e") { ev.preventDefault(); if (model.result && model.result.rows.length) model.exportFile("xlsx"); }
     else if (ev.ctrlKey && k === "s") { ev.preventDefault(); if (!$("primary").disabled && $("primary").dataset.action === "gravar") model.gravar(); }
     else if (ev.key === "Escape" && model.confirm) model.confirm = null;
-    else if (ev.key === "Escape" && model.conference) model.conference = null;
+    else if (ev.key === "Escape" && model.conference) { if (!boards.conf.closePane()) model.conference = null; }
+    else if (ev.key === "Escape" && model.painel) { if (!boards.painel.closePane()) model.painel = null; }
     else if (ev.ctrlKey && k === ",") { ev.preventDefault(); model.settingsOpen = true; }
     else if (ev.key === "Escape" && model.settingsOpen) model.settingsOpen = false;
     else if (ev.ctrlKey && (k === "p" || k === "u")) ev.preventDefault();

@@ -192,13 +192,38 @@ async function main() {
     await page.waitForFunction(() => window.cbaModel.conference && !window.cbaModel.conference.loading);
     const sub = await page.textContent("#dash-sub");
     check("conferência diz o que o Gravar faria", sub.includes("Nada foi gravado. Gravar faria: 3 itens novos, 1 a atualizar"), sub);
-    check("os 16 visuais do Power BI", (await page.$$("#dash-page .pbi-visual")).length === 16);
-    const pitch = async () => page.$$eval('[data-visual="pitch"] text', (els) => els.map((e) => e.textContent).join(" | "));
+    check("os 14 gráficos do Power BI", (await page.$$("#dash-page .pbi-card")).length === 14);
+    const pitch = async () => page.$$eval('#dash-page [data-visual="pitch"] text', (els) => els.map((e) => e.textContent).join(" | "));
     check("Pitch depois de gravar", (await pitch()) === "60 5 (83,3%) | 72 1 (16,7%)", await pitch());
+    check("o gráfico que muda fica marcado, com o quanto muda", await page.getAttribute('#dash-page [data-visual="pitch"]', "class") === "pbi-card changed" &&
+      (await page.textContent('#dash-page [data-visual="pitch"] .delta')) === "+2");
+    const totals = await page.textContent("#dash-totals");
+    check("totais de antes e depois", totals.includes("Linhas na planilha4") && totals.includes("7+3"), totals);
     const changes = await page.textContent("#dash-changes");
-    check("lista do que muda", changes.includes("Pitch") && changes.includes("4 → 5") && changes.includes("Linhas na planilha4 → 7"), changes);
-    await page.waitForTimeout(400); // o fim da animação da janela
+    check("lista do que muda", changes.includes("Pitch") && changes.includes("4 → 5"), changes);
+    await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(tmp, "conferencia.png") });
+
+    // Clicar num gráfico abre o painel Visualizações: outro tipo, outra coluna, (Em branco); fica guardado.
+    await page.click('#dash-page [data-visual="pitch"]');
+    await page.waitForSelector("#dash-pane:not([hidden])");
+    check("painel Visualizações com o filtro do .pbix", (await page.textContent("#dash-pane")).includes("AT_MCP2_PIT_M não é 120 nem (Em branco)"));
+    await page.click('#dash-pane [data-type="bars"]');
+    await page.waitForFunction(() => document.querySelectorAll('#dash-page [data-visual="pitch"] rect').length === 2);
+    check("Pitch em barras", true);
+    await page.check('#dash-pane [data-col="SOrg."]');
+    await page.waitForFunction(() => document.querySelector('#dash-page [data-visual="pitch"] .t').textContent === "SOrg.");
+    check("Pitch mostrando SOrg.", (await page.textContent('#dash-page [data-visual="pitch"] svg')).includes("BR10"));
+    await page.waitForTimeout(600);
+    const saved = JSON.parse(fs.readFileSync(path.join(tmp, "config.json"), "utf8")).visuals;
+    check("a escolha fica guardada", JSON.stringify(saved) === JSON.stringify({ pitch: { col: "SOrg.", type: "bars" } }), saved);
+    await page.screenshot({ path: path.join(tmp, "visualizacoes.png") });
+    await page.click('#dash-pane [data-pane="reset"]');
+    await page.waitForFunction(() => document.querySelector('#dash-page [data-visual="pitch"] .t').textContent === "Pitch");
+    check("volta ao gráfico do Power BI", (await pitch()) === "60 5 (83,3%) | 72 1 (16,7%)", await pitch());
+    await page.keyboard.press("Escape");
+    check("Esc fecha primeiro o painel Visualizações", await page.isHidden("#dash-pane") && await page.isVisible("#conferencia"));
+
     await page.click('#dash-view [data-view="before"]');
     check("Pitch na planilha de hoje", (await pitch()) === "60 4 (100,0%)", await pitch());
     await page.keyboard.press("Escape");
@@ -215,6 +240,24 @@ async function main() {
     const p700 = pl.by["700|10"];
     check("700/10 da exportação sem colunas: data, SOrg. e quantidade", p700["Created On"] === "14/08/2026" && p700["SOrg."] === "BR10" && p700["Order Quantity"] === "3", p700);
     check("a tabela do SAP segue a lista do SAP", !(await page.textContent("#grid thead")).includes("System Type"));
+
+    // Painel: os gráficos com a planilha de hoje, com filtros.
+    await page.click("#painel-btn");
+    await page.waitForFunction(() => window.cbaModel.painel && window.cbaModel.painel.table);
+    check("Painel com os 14 gráficos", (await page.$$("#painel-page .pbi-card")).length === 14 && await page.isVisible("#painel"));
+    const psub = await page.textContent("#painel-sub");
+    check("Painel diz de onde vêm os números", psub.includes("Consolidado_CBA.xlsx") && psub.includes("7 linhas"), psub);
+    const kpis = await page.textContent("#painel-kpis");
+    check("Painel: módulos dos 18 materiais AT", kpis.includes("Módulos (18 materiais AT)4") && kpis.includes("Total Length (m)4,9"), kpis);
+    await page.selectOption("#f-file", "BR10_06.xlsx");
+    await page.waitForFunction(() => document.querySelector("#painel-sub").textContent.includes("3 linhas de 7"));
+    check("filtro por arquivo", true);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(tmp, "painel.png") });
+    await page.click("#f-clear");
+    await page.waitForFunction(() => document.querySelector("#painel-sub").textContent.includes("7 linhas ·"));
+    await page.keyboard.press("Escape");
+    check("Painel fecha com Esc", await page.isHidden("#painel"));
 
     // 3. De volta às listas: a pasta reabre, e nada muda o que veio do SAP.
     await page.click('[data-kind="boq"]');

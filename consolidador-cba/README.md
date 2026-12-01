@@ -69,8 +69,9 @@ Para desinstalar: **Configurações > Aplicativos instalados > Consolidador CBA 
 3. Clique em **Escolher planilha…**, depois em **Gravar N novos** (veja "A planilha consolidada" abaixo).
    Uma cópia avulsa em Excel ou CSV fica no menu **⋯**.
 
-Em cima da barra lateral, **Ler: Arquivos do SAP | Listas BoQ** troca o tipo de arquivo. Cada um tem a sua pasta,
-que o app lembra; a planilha é a mesma (veja "Listas BoQ" abaixo).
+Na faixa preta de cima, **Arquivos do SAP | Listas BoQ** troca o tipo de arquivo. Cada um tem a sua pasta,
+que o app lembra; a planilha é a mesma (veja "Listas BoQ" abaixo). Na mesma faixa ficam o **Painel** (os gráficos do
+Power BI com a planilha de hoje), a versão e os Ajustes.
 
 Atalhos: F5 atualiza, Ctrl+S grava na planilha, Ctrl+F busca, Ctrl+E exporta uma cópia, Ctrl+, abre os Ajustes.
 
@@ -83,9 +84,9 @@ não é assinado. Clique em **Mais informações** e depois em **Executar assim 
 
 Mesma lógica do `ConsolidadoPath.xlsx` do Fator de Importação:
 
-- **Escolher planilha…** (barra lateral ou botão azul) define onde o consolidado fica: uma planilha que já existe
+- **Escolher planilha…** (barra lateral ou botão amarelo) define onde o consolidado fica: uma planilha que já existe
   ou um nome novo. O app lembra.
-- O botão azul mostra **Gravar N novos**: entram os itens (Sales Doc. + Item) que ainda não estão na planilha. Item
+- O botão amarelo mostra **Gravar N novos**: entram os itens (Sales Doc. + Item) que ainda não estão na planilha. Item
   já gravado não duplica, e o que já tem valor nele não muda; mas se ele tem em branco uma coluna da lista que os
   arquivos têm (por exemplo uma coluna que você acabou de pôr na lista, ou as que entraram ao organizar uma planilha
   que não era do app), Gravar preenche essas células. Então o botão diz **Completar N itens** (ou **Gravar N novos e
@@ -116,21 +117,41 @@ Mesma lógica do `ConsolidadoPath.xlsx` do Fator de Importação:
 ### Conferir sem gravar
 
 O botão **Conferir sem gravar**, ao lado do Gravar, faz tudo o que o Gravar faria (itens novos, completar,
-atualizar), mas numa cópia na memória: a planilha não é tocada e nenhuma cópia `.bak` é feita. Abre o painel do
-Power BI **KPI GHG - 2026** (*DASHBOARD - TECHNICAL FIGURES MCP 2026*) refeito no app, com a mesma página de
-1280 × 720 e cada gráfico na mesma posição, com o mesmo campo, filtro, cor e rótulo do `.pbix`. Ele também usa os
-tipos que a consulta do Power BI dá às colunas da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
+atualizar), mas numa cópia na memória: a planilha não é tocada e nenhuma cópia `.bak` é feita. Abre numa tela própria
+os gráficos do Power BI **KPI GHG - 2026** (*DASHBOARD - TECHNICAL FIGURES MCP 2026*) refeitos no app, com o mesmo
+campo, filtro, cor e rótulo de cada visual do `.pbix`. Ele também usa os tipos que a consulta do Power BI dá às colunas
+da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
 
-- **Planilha hoje / Depois de gravar** troca o painel entre a planilha como está e como ela ficaria.
-- Ao lado, **o que muda**: linhas, Order Quantity e Total Length antes e depois, e em cada gráfico as categorias com
-  outro valor (passar o mouse destaca o gráfico).
-- **Gravar** grava de verdade, como o botão azul.
+- Em cima, os totais de **antes → depois**: linhas, Order Quantity, Total Length, itens completados e atualizados.
+- **Planilha hoje / Depois de gravar** troca os gráficos entre a planilha como está e como ela ficaria. O gráfico que
+  muda ao gravar fica com borda preta, fundo amarelo claro e o quanto muda no título.
+- Embaixo, **o que muda** em cada gráfico, categoria por categoria (passar o mouse destaca o gráfico; clicar leva até ele).
+- **Gravar** grava de verdade, como o botão amarelo.
 - Como no Power BI, o painel conta todas as linhas da aba, então um item em duas linhas conta duas vezes. O Total
   Length é a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000.
 - Ficaram de fora só as partes que não aparecem ou não funcionam no `.pbix`: as três segmentações estão escondidas
   atrás dos gráficos, e alguns filtros apontam para tabelas que não existem mais no modelo (CBA, Sales Orders). O
-  "Power Drum Moto" é uma pizza branca sem rótulo também no Power BI: o valor aparece passando o mouse. A data do
-  canto é a do dia da conferência; no Power BI ela é escrita à mão.
+  "Power Drum Moto" é uma pizza branca sem rótulo também no Power BI: o valor aparece passando o mouse.
+
+### Escolher a coluna de cada gráfico (painel Visualizações)
+
+Como no Power BI, **clicar num gráfico** abre do lado o painel **Visualizações**:
+
+- **Tipo de gráfico**: Pizza, Rosca, Colunas, Barras, Treemap ou Funil.
+- **Eixo**: a coluna da List1 que o gráfico mostra (as características AT_MCP2, Material, Created On por mês, Arquivo
+  Origem, SOrg., KWMENG, Module Length). Na coluna do próprio visual vale o filtro do `.pbix`; numa outra, o gráfico
+  mostra todos os valores, e **Mostrar (Em branco)** inclui as linhas sem valor. Colunas com muitos valores mostram os
+  15 maiores e "Outros".
+- **Valores**: Soma de Order Quantity, como no relatório. O Total Length é uma medida e não muda.
+- **Voltar ao gráfico do Power BI** desfaz a escolha. Esc fecha o painel.
+
+A escolha vale no Conferir e no Painel e fica guardada nos ajustes.
+
+### Painel
+
+O botão **Painel**, na faixa de cima, mostra os mesmos gráficos com a planilha como está, sem conferir nem gravar
+nada, com filtros de **Período** (mês de Created On), **Arquivo Origem** e **SOrg.**, e em cima os números do painel:
+módulos dos 18 materiais AT, Voltage RD 24 V, sensores P+F e SICK e o Total Length.
 
 ### Colunas de cada processo
 
@@ -253,8 +274,9 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
   só as colunas que a consolidação usa vão para a tela, numa tabela compacta (cada texto diferente uma vez). Lê também
   o que a planilha consolidada já tem.
 - `grid.go`: a leitura de uma aba inteira, linha por linha, para as listas BoQ.
-- `dash.go`: o Conferir sem gravar: o Gravar numa cópia na memória e a planilha antes e depois, só com as colunas do
-  painel do Power BI. O painel é desenhado por `ui/dash.js`.
+- `dash.go`: o Conferir sem gravar (o Gravar numa cópia na memória e a planilha antes e depois) e o Painel (a planilha
+  como está), só com as colunas que os gráficos do Power BI usam ou podem mostrar. Os gráficos são desenhados por
+  `ui/dash.js`, cada um no tamanho que tem na tela.
 - `export.go`: a cópia em Excel, escrita em fluxo (o tamanho não pesa, nem com 1.700 colunas).
 - `main_windows.go`: a janela (WebView2, o mesmo componente do Teams e do Outlook novos). Sem o WebView2,
   abre a tela numa janela do Edge.
@@ -267,7 +289,8 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
   junção sem duplicados) e `app.js` a interface, organizada
   como um app SwiftUI: view model observável, views pequenas, barra lateral + detalhe, sheet de ajustes e tabela
   que só desenha as linhas visíveis. `xlsx.full.min.js` é a SheetJS 0.18.5 (Apache-2.0, ver `LICENSE-sheetjs.txt`),
-  usada só pelo exemplo.
+  usada só pelo exemplo. As fontes Inter e Space Grotesk (`inter.woff2`, `space-grotesk.woff2`, só o alfabeto latino)
+  vão dentro do programa, sob a SIL Open Font License (`LICENSE-inter.txt`, `LICENSE-space-grotesk.txt`).
 - `main_other.go`: em Linux/Mac serve a mesma tela no navegador, para desenvolvimento e testes
   (`go run . -folder <pasta> -out <pasta de saída>`).
 

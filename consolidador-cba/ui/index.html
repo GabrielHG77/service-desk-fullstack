@@ -6,21 +6,32 @@
 <meta name="token" content="{{TOKEN}}">
 <title>Consolidador CBA</title>
 <link rel="icon" href="/ui/icon.png">
+<link rel="preload" href="/ui/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/ui/style.css">
 </head>
 <body>
 <div class="window">
 
-  <!-- NavigationSplitView: barra lateral (pasta e arquivos) + detalhe -->
-  <aside class="sidebar" aria-label="Pasta e arquivos">
-    <div class="brand"><img src="/ui/icon.png" alt="" width="26" height="26"><span>Consolidador CBA</span></div>
-    <section class="side-section">
-      <h3 id="kind-label">Ler</h3>
-      <div class="segmented kind-tabs" role="radiogroup" aria-labelledby="kind-label" id="kind-tabs">
-        <button type="button" role="radio" data-kind="sap" title="A aba Data dos arquivos do SAP: as características viram colunas">Arquivos do SAP</button>
-        <button type="button" role="radio" data-kind="boq" title="As listas BoQ (Sales BoQ List .xlsm), já organizadas: um item por linha">Listas BoQ</button>
-      </div>
-    </section>
+  <!-- A faixa de cima: o app, o processo (SAP ou listas BoQ), o Painel, a versão e os Ajustes -->
+  <header class="appbar">
+    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></span><span>Consolidador CBA</span></div>
+    <div class="segmented kind-tabs" role="radiogroup" aria-label="Ler" id="kind-tabs">
+      <button type="button" role="radio" data-kind="sap" title="A aba Data dos arquivos do SAP: as características viram colunas">Arquivos do SAP</button>
+      <button type="button" role="radio" data-kind="boq" title="As listas BoQ (Sales BoQ List .xlsm), já organizadas: um item por linha">Listas BoQ</button>
+    </div>
+    <span class="appbar-gap"></span>
+    <button class="appbar-btn" type="button" id="painel-btn" data-action="painel" title="Os gráficos do Power BI com a planilha de hoje, com filtros">
+      <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 16V9M8.5 16V4.5M13 16v-5.5M17 16V7"/></svg>
+      <span>Painel</span>
+    </button>
+    <span class="app-version">Versão {{VERSION}}</span>
+    <button class="appbar-icon" type="button" data-action="settings" title="Ajustes (Ctrl+,)" aria-label="Ajustes">
+      <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M3 5.5h3m4 0h7M3 10h9m4 0h1M3 14.5h1.5m4 0H17"/><circle cx="8" cy="5.5" r="1.9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="14" cy="10" r="1.9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6.5" cy="14.5" r="1.9" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
+  </header>
+
+  <!-- NavigationSplitView: barra lateral (pasta, planilha e arquivos) + detalhe -->
+  <aside class="sidebar" aria-label="Pasta, planilha e arquivos">
     <section class="side-section">
       <h3>Pasta</h3>
       <div class="folder-card" id="folder-card"></div>
@@ -33,11 +44,6 @@
       <h3>Arquivos <span class="h3-count" id="files-count"></span></h3>
       <ul class="source-list" id="file-list" role="listbox" tabindex="0" aria-label="Arquivos"></ul>
     </section>
-    <button class="side-item" type="button" data-action="settings" title="Ajustes (Ctrl+,)">
-      <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M3 5.5h3m4 0h7M3 10h9m4 0h1M3 14.5h1.5m4 0H17"/><circle cx="8" cy="5.5" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="14" cy="10" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6.5" cy="14.5" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-      <span>Ajustes</span>
-    </button>
-    <p class="app-version">Versão {{VERSION}}</p>
   </aside>
 
   <main class="detail">
@@ -68,7 +74,7 @@
             <button type="button" role="menuitem" data-action="choose-planilha">Trocar a planilha…</button>
           </div>
         </div>
-        <button class="btn" type="button" id="conferir" data-action="conferir" title="Faz tudo o que o Gravar faria, numa cópia na memória, e mostra o painel do Power BI antes e depois. A planilha não é tocada.">Conferir sem gravar</button>
+        <button class="btn outline" type="button" id="conferir" data-action="conferir" title="Faz tudo o que o Gravar faria, numa cópia na memória, e mostra o painel do Power BI antes e depois. A planilha não é tocada.">Conferir sem gravar</button>
         <button class="btn prominent" type="button" id="primary" data-action="gravar"><span>Gravar na planilha</span></button>
       </div>
     </header>
@@ -144,29 +150,88 @@
   </div>
 </div>
 
-<!-- Conferir sem gravar: o painel do Power BI, hoje e depois de gravar -->
-<div class="sheet-backdrop" id="conferencia" hidden>
-  <div class="sheet dash-sheet" role="dialog" aria-modal="true" aria-labelledby="dash-title">
-    <header class="dash-bar">
-      <div class="dash-titles">
-        <h2 id="dash-title">Conferir sem gravar</h2>
-        <p id="dash-sub"></p>
+<!-- Conferir sem gravar: os gráficos do Power BI com a planilha de hoje e com a de depois de gravar -->
+<section class="page-view" id="conferencia" role="dialog" aria-modal="true" aria-labelledby="dash-title" hidden>
+  <header class="appbar">
+    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></span><span>Consolidador CBA</span></div>
+    <span class="crumb" aria-hidden="true">/</span><span class="crumb-here">Conferir sem gravar</span>
+    <span class="appbar-gap"></span>
+    <button class="appbar-btn" type="button" data-action="close-conferencia">Voltar para os arquivos</button>
+  </header>
+  <div class="page-scroll">
+    <div class="page-inner">
+      <div class="page-head">
+        <div class="page-titles">
+          <div class="title-row"><h1 id="dash-title">Conferir sem gravar</h1>
+            <span class="pill ok"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Nada foi gravado</span></div>
+          <p id="dash-sub"></p>
+        </div>
+        <div class="page-actions">
+          <div class="segmented" role="radiogroup" aria-label="Painel" id="dash-view">
+            <button type="button" role="radio" data-view="before">Planilha hoje</button>
+            <button type="button" role="radio" data-view="after">Depois de gravar</button>
+          </div>
+          <button class="btn" type="button" data-action="close-conferencia">Fechar</button>
+          <button class="btn prominent" type="button" id="dash-gravar" data-action="conferencia-gravar">Gravar</button>
+        </div>
       </div>
-      <div class="segmented" role="radiogroup" aria-label="Painel" id="dash-view">
-        <button type="button" role="radio" data-view="before">Planilha hoje</button>
-        <button type="button" role="radio" data-view="after">Depois de gravar</button>
-      </div>
-      <div class="dash-actions">
-        <button class="btn" type="button" data-action="close-conferencia">Fechar</button>
-        <button class="btn prominent" type="button" id="dash-gravar" data-action="conferencia-gravar">Gravar</button>
-      </div>
-    </header>
-    <div class="dash-body">
-      <div class="dash-stage" id="dash-stage"><div class="pbi-page" id="dash-page"></div></div>
-      <aside class="dash-changes" id="dash-changes" aria-label="O que muda"></aside>
+      <div class="totals" id="dash-totals"></div>
+      <section class="board" aria-labelledby="dash-panel-title">
+        <div class="board-head">
+          <h2 id="dash-panel-title">Painel do Power BI depois de gravar</h2>
+          <span class="board-legend"><span class="swatch" aria-hidden="true"></span>gráfico que muda ao gravar · clique num gráfico para escolher a coluna</span>
+        </div>
+        <div class="pbi-wrap"><div class="pbi-grid" id="dash-page"></div></div>
+        <p class="board-note">Os gráficos da página do KPI_GHG_-_2026.pbix, com os mesmos campos, cores e filtros, desenhados com a tabela da planilha. Planilha hoje: a aba como está. Depois de gravar: ela mais o que o Gravar faria.</p>
+      </section>
+      <section class="changes" id="dash-changes" aria-label="O que muda"></section>
     </div>
   </div>
-</div>
+  <aside class="viz-pane" id="dash-pane" aria-label="Visualizações" hidden></aside>
+</section>
+
+<!-- Painel: os gráficos do Power BI com a planilha de hoje, com filtros, sem gravar nada -->
+<section class="page-view" id="painel" role="dialog" aria-modal="true" aria-labelledby="painel-title" hidden>
+  <header class="appbar">
+    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></span><span>Consolidador CBA</span></div>
+    <span class="crumb" aria-hidden="true">/</span><span class="crumb-here">Painel</span>
+    <span class="appbar-gap"></span>
+    <button class="appbar-btn" type="button" data-action="close-painel">Voltar para os arquivos</button>
+  </header>
+  <div class="page-scroll">
+    <div class="page-inner">
+      <div class="page-head">
+        <div class="page-titles">
+          <h1 id="painel-title">DASHBOARD - TECHNICAL FIGURES MCP 2026</h1>
+          <p id="painel-sub"></p>
+        </div>
+        <div class="page-actions">
+          <button class="btn icon" type="button" data-action="painel-refresh" title="Ler a planilha de novo" aria-label="Ler a planilha de novo">
+            <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M16 10a6 6 0 1 1-1.76-4.24"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M14.6 2.8v3.4h-3.4"/></svg>
+          </button>
+          <button class="btn" type="button" data-action="close-painel">Fechar</button>
+        </div>
+      </div>
+      <form class="filters card" id="painel-filters" aria-label="Filtros">
+        <label>Período (Created On)<select id="f-month"></select></label>
+        <label>Arquivo Origem<select id="f-file"></select></label>
+        <label>SOrg.<select id="f-sorg"></select></label>
+        <span class="filters-gap"></span>
+        <button class="link" type="button" id="f-clear">Limpar filtros</button>
+      </form>
+      <div class="totals" id="painel-kpis"></div>
+      <section class="board" aria-label="Gráficos">
+        <div class="board-head">
+          <h2>Gráficos do Power BI</h2>
+          <span class="board-legend">clique num gráfico para escolher a coluna e o tipo</span>
+        </div>
+        <div class="pbi-wrap"><div class="pbi-grid" id="painel-page"></div></div>
+        <p class="board-note" id="painel-note"></p>
+      </section>
+    </div>
+  </div>
+  <aside class="viz-pane" id="painel-pane" aria-label="Visualizações" hidden></aside>
+</section>
 
 <!-- .sheet: Ajustes -->
 <div class="sheet-backdrop" id="settings" hidden>

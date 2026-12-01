@@ -11,8 +11,9 @@ import (
 	"strings"
 )
 
-// dashColumns are the columns of List1 the dashboard's charts use, plus the key and the file to tell items apart.
-var dashColumns = []string{"Sales Doc.", "Item", "Arquivo Origem", "Created On", "Order Quantity", "CC_VBAP_MATNR",
+// dashColumns are the columns of List1 the dashboard's charts use or can be switched to, plus the key and the file to
+// tell items apart.
+var dashColumns = []string{"Sales Doc.", "Item", "Arquivo Origem", "Created On", "SOrg.", "Material", "Order Quantity", "CC_VBAP_MATNR",
 	"CC_VBAP_KWMENG", "AT_MCP2_BTF_LEN_M", "AT_MCP2_PIT_M", "AT_MCP2_CTR_CRD_TYP", "AT_MCP2_MOT_POW_M", "AT_MCP2_FKT_ANG",
 	"AT_MCP2_GEA_01_RAT", "AT_MCP2_RD_POW_M", "AT_MCP2_RD_VOT", "AT_MCP2_RD_INT_TYP", "AT_MCP2_SEN_SPLR_01",
 	"AT_MCP2_BLT_TYP", "AT_MCP2_MOD_LEN_M"}
@@ -121,4 +122,18 @@ func conferir(path string, req gravarReq) (conferenceResult, error) {
 	}
 	out.After, err = dashOf(after)
 	return out, err
+}
+
+var errNoPlanilha = errors.New("A planilha ainda não existe: ela é criada na primeira gravação.")
+
+// painel is the dashboard's table of the spreadsheet as it is, for the Painel.
+func painel(path string) (dashTable, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return dashTable{}, errNoPlanilha
+	}
+	if err != nil {
+		return dashTable{}, err
+	}
+	return dashOf(data)
 }

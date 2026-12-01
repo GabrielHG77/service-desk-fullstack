@@ -48,6 +48,15 @@ type Config struct {
 	Backup     *bool    `json:"backup"`     // copy the spreadsheet to .bak.xlsx before writing; nil = yes
 	Theme      string   `json:"theme"`      // "auto" (follows Windows), "light" or "dark"
 	AutoUpdate *bool    `json:"autoUpdate"` // keep the program up to date by itself (update.go); nil = yes
+	// What each chart of the dashboard shows when the person picked another column or chart type (dash.js).
+	Visuals map[string]VisualPick `json:"visuals,omitempty"`
+}
+
+// VisualPick is the column, chart type and "(Em branco)" a person chose for one chart of the dashboard.
+type VisualPick struct {
+	Col   string `json:"col,omitempty"`
+	Type  string `json:"type,omitempty"`
+	Blank bool   `json:"blank,omitempty"`
 }
 
 // theme is the page's data-theme, set when the page is served so a chosen theme shows from the first paint.
@@ -95,7 +104,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.8.0"
+const version = "1.9.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -275,6 +284,7 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 var staticTypes = map[string]string{
 	"app.js": "text/javascript; charset=utf-8", "core.js": "text/javascript; charset=utf-8", "dash.js": "text/javascript; charset=utf-8",
 	"xlsx.full.min.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "icon.png": "image/png",
+	"inter.woff2": "font/woff2", "space-grotesk.woff2": "font/woff2",
 }
 
 func (a *app) handler() http.Handler {
@@ -557,6 +567,26 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
+	})
+	// Painel: the dashboard's table from the spreadsheet as it is (dash.go).
+	mux.HandleFunc("GET /api/planilha/painel", func(w http.ResponseWriter, r *http.Request) {
+		p := a.config().Planilha
+		if p == "" {
+			writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
+			return
+		}
+		a.writing.Lock()
+		t, err := painel(p)
+		a.writing.Unlock()
+		if errors.Is(err, errNoPlanilha) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusConflict, readFailure(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, t)
 	})
 	mux.HandleFunc("POST /api/planilha/organizar", func(w http.ResponseWriter, r *http.Request) {
 		p := a.config().Planilha

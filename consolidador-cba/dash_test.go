@@ -48,3 +48,25 @@ func TestConferirSemGravar(t *testing.T) {
 		t.Errorf("depois = %v", out.After.Rows)
 	}
 }
+
+func TestPainel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Consolidado_CBA.xlsx")
+	if _, err := painel(path); err != errNoPlanilha {
+		t.Fatalf("sem planilha: %v", err)
+	}
+	cols := []string{"Sales Doc.", "Item", "Arquivo Origem", "SOrg.", "Material", "Order Quantity"}
+	if _, err := writePlanilha(path, gravarReq{Columns: cols, Rows: [][]any{{1.0, 10.0, "jun.xlsx", "BR10", "AT-RM8310-E2", 2.0}}}, false); err != nil {
+		t.Fatal(err)
+	}
+	tb, err := painel(path)
+	if err != nil || len(tb.Rows) != 1 {
+		t.Fatalf("painel: %+v %v", tb, err)
+	}
+	at := map[string]int{}
+	for i, c := range tb.Cols {
+		at[c] = i
+	}
+	if tb.Rows[0][at["SOrg."]] != "BR10" || tb.Rows[0][at["Material"]] != "AT-RM8310-E2" {
+		t.Errorf("SOrg. e Material ficaram de fora: %v", tb.Rows[0])
+	}
+}

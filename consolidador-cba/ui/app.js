@@ -5,7 +5,7 @@
 //   só desenha as linhas visíveis, como um LazyVStack.
 "use strict";
 (() => {
-const { CBA, XLSX } = window;
+const { CBA, XLSX, CBA_DASH } = window;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -176,6 +176,8 @@ class NativeBridge {
   planilha() { return this.json("GET", "/api/planilha"); }
   async choosePlanilha() { const r = await this.json("POST", "/api/planilha/escolher"); return r.cancelled ? null : r; }
   gravar(body) { return this.json("POST", "/api/planilha/gravar", body); }
+  // O mesmo pedido do Gravar, feito numa cópia na memória: o que mudaria e o painel antes e depois (dash.go).
+  conferir(body) { return this.json("POST", "/api/planilha/conferir", body); }
   organizar(columns, drop, backup) { return this.json("POST", "/api/planilha/organizar", { columns, drop, backup }); }
 }
 
@@ -231,8 +233,9 @@ class AppModel {
     this.planilha = null;      // { path, exists, rows, keys: Map "doc|item" -> arquivo, error }
     this.show = "all";         // all | new | saved: filtro da tabela
     this.confirm = null;       // pergunta aberta antes de regravar
+    this.conference = null;    // Conferir sem gravar: { loading } ou { before, after, result, changes, view }
     observable(this, ["phase", "mode", "kind", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
-      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm"]);
+      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm", "conference"]);
   }
 
   // Como .task {}: roda uma vez quando a tela aparece.
@@ -638,10 +641,46 @@ class AppModel {
     }
   }
 
-  async gravar(confirmed = false) {
+  // As linhas que Gravar manda: as dos itens novos, a completar e a atualizar, dos arquivos marcados.
+  toWrite() {
     const p = this.pending();
     const keys = new Set(p.rows.concat(p.complete, p.over).filter((r) => this.picks(r.file)).map(rowKey));
-    if (!keys.size || !this.canWrite()) return;
+    return this.result.rows.filter((r) => keys.has(rowKey(r)));
+  }
+
+  // O pedido de gravação: um item por linha, e quais passam por cima (over) ou só completam (keep).
+  request(rows, replace) {
+    const res = this.result, pl = this.planilha;
+    const over = new Set(), keep = new Set();
+    for (const r of rows) {
+      const k = rowKey(r);
+      if (!k || !pl.keys.has(k)) continue;
+      const origin = pl.keys.get(k);
+      if (keeps(r, origin)) keep.add(k);
+      else if (wins(r, origin)) over.add(k); // também no Regravar: o que só a lista tinha fica
+    }
+    return { columns: res.cols, rows: itemValues(res, rows), replace, over: [...over], keep: [...keep], backup: this.settings.backup };
+  }
+
+  // Conferir sem gravar: o programa faz o Gravar numa cópia na memória e devolve a planilha antes e depois, e a tela
+  // desenha o painel do Power BI com cada uma (dash.js). Nada é gravado.
+  async conferir() {
+    if (!this.result || !this.canWrite()) return;
+    const rows = this.toWrite();
+    this.conference = { loading: true, view: "after" };
+    try {
+      const out = await this.native.conferir(this.request(rows, false));
+      if (!this.conference) return; // fechou antes de chegar
+      this.conference = { ...out, changes: CBA_DASH.compare(out.before, out.after), view: "after", rows: rows.length };
+    } catch (err) {
+      this.conference = null;
+      this.notify(err.message, "error");
+    }
+  }
+
+  async gravar(confirmed = false) {
+    const rows = this.result ? this.toWrite() : [];
+    if (!rows.length || !this.canWrite()) return;
     const pl = this.planilha;
     if (pl.query && !confirmed) {
       this.confirm = {
@@ -652,7 +691,7 @@ class AppModel {
       };
       return;
     }
-    const out = await this.write(this.result.rows.filter((r) => keys.has(rowKey(r))), false);
+    const out = await this.write(rows, false);
     if (!out) return;
     const done = [];
     if (out.added) done.push(plural(out.added, "item novo gravado", "itens novos gravados"));
@@ -736,20 +775,10 @@ class AppModel {
   savedIn(rels) { return this.result ? this.result.rows.filter((r) => (rels ? rels.includes(r.file) : true) && this.isSaved(r)).length : 0; }
 
   async write(rows, replace) {
-    const res = this.result;
     this.busy = true;
     this.progress = "Gravando na planilha…";
     try {
-      const pl = this.planilha;
-      const over = new Set(), keep = new Set();
-      for (const r of rows) {
-        const k = rowKey(r);
-        if (!k || !pl.keys.has(k)) continue;
-        const origin = pl.keys.get(k);
-        if (keeps(r, origin)) keep.add(k);
-        else if (wins(r, origin)) over.add(k); // também no Regravar: o que só a lista tinha fica
-      }
-      const out = await this.native.gravar({ columns: res.cols, rows: itemValues(res, rows), replace, over: [...over], keep: [...keep], backup: this.settings.backup });
+      const out = await this.native.gravar(this.request(rows, replace));
       await this.loadPlanilha();
       return out;
     } catch (err) {
@@ -979,6 +1008,10 @@ function Toolbar(model) {
         (u ? `${plural(u, "item veio", "itens vieram")} de uma lista BoQ ${model.kind === "boq" ? "em revisão mais velha" : "e agora estão no SAP"}: ${u === 1 ? "recebe" : "recebem"} os valores de agora (o SAP vale mais que a lista, e a revisão mais nova mais que a velha). ` : "") + "(Ctrl+S)";
     }
     else if (hasRows) { label = "Planilha em dia"; tip = model.isAll() ? "Todos os itens da pasta já estão na planilha." : "Os itens dos arquivos marcados já estão na planilha."; }
+    const conf = $("conferir");
+    conf.disabled = !hasRows || model.busy || model.mode !== "folder" || !pl || !!pl.error;
+    conf.title = model.mode === "sample" ? "Os dados de exemplo não são gravados nem conferidos."
+      : !pl ? "Escolha a planilha primeiro." : "Faz tudo o que o Gravar faria, numa cópia na memória, e mostra o painel do Power BI hoje e depois de gravar. A planilha não é tocada.";
     primary.dataset.action = action;
     primary.innerHTML = (label === "Planilha em dia" ? icon("ok") : "") + `<span>${esc(label)}</span>`;
     primary.disabled = !enabled || model.busy;
@@ -1277,6 +1310,75 @@ function TableBar(model) {
   });
 }
 
+// Conferir sem gravar: a página do Power BI (dash.js) com a planilha de hoje ou com a de depois de gravar, escalada
+// para caber, e ao lado o que muda em cada gráfico. Passar o mouse num item da lista destaca o gráfico.
+function ConferenciaSheet(model) {
+  const back = $("conferencia"), stage = $("dash-stage"), page = $("dash-page"), side = $("dash-changes");
+  const fit = () => {
+    const w = stage.clientWidth - 28, h = stage.clientHeight - 28;
+    page.style.transform = `translate(-50%, -50%) scale(${Math.max(0.2, Math.min(w / CBA_DASH.PAGE.width, h / CBA_DASH.PAGE.height))})`;
+  };
+  new ResizeObserver(fit).observe(stage);
+  // Length com uma casa, para uma diferença pequena não sumir no arredondamento; o resto inteiro, como no painel.
+  const num = (n, m) => n.toLocaleString("pt-BR", { maximumFractionDigits: m === "lenght" ? 1 : 0 });
+  const delta = (a, b, m) => { const d = a - b; return (d > 0 ? "+" : d < 0 ? "−" : "") + num(Math.abs(d), m); };
+  let drawn = null;
+  model.observe(["conference"], () => {
+    const c = model.conference;
+    back.hidden = !c;
+    if (!c) { drawn = null; return; }
+    for (const b of document.querySelectorAll("#dash-view [data-view]")) {
+      b.setAttribute("aria-checked", String(b.dataset.view === c.view));
+      b.disabled = !!c.loading;
+    }
+    $("dash-gravar").disabled = !!c.loading || !c.rows;
+    stage.classList.toggle("busy", !!c.loading);
+    stage.dataset.busy = "Conferindo: fazendo o Gravar numa cópia na memória…";
+    if (c.loading) {
+      $("dash-sub").textContent = "Nada é gravado.";
+      if (!page.innerHTML) page.innerHTML = CBA_DASH.render({ cols: [], rows: [] });
+      side.innerHTML = "";
+      fit();
+      return;
+    }
+    const r = c.result;
+    const what = [r.added && plural(r.added, "item novo", "itens novos"), r.completed && plural(r.completed, "a completar", "a completar"),
+      r.updated && plural(r.updated, "a atualizar", "a atualizar")].filter(Boolean).join(", ");
+    $("dash-sub").textContent = `Nada foi gravado. Gravar faria: ${what || "nada (a planilha já está em dia)"} · ${plural(c.after.rows.length, "linha", "linhas")} depois${c.after.sheet ? ` na aba ${c.after.sheet}` : ""}.`;
+    const key = c.view + "|" + (c.view === "after" ? c.after.rows.length : c.before.rows.length);
+    if (drawn !== c || page.dataset.key !== key) {
+      page.innerHTML = CBA_DASH.render(c.view === "after" ? c.after : c.before);
+      page.dataset.key = key;
+      drawn = c;
+    }
+    fit();
+    const changed = c.changes.filter((g) => g.changes.length);
+    const tb = CBA_DASH.totals(c.before), ta = CBA_DASH.totals(c.after);
+    let h = `<h3>Hoje → depois de gravar</h3><div class="totals">` +
+      `<div><span>Linhas na planilha</span><span class="num">${fmtInt(tb.rows)} → ${fmtInt(ta.rows)}</span></div>` +
+      `<div><span>Order Quantity (todas as linhas)</span><span class="num">${num(tb.qty)} → ${num(ta.qty)}</span></div>` +
+      `<div><span>Total Length (m)</span><span class="num">${num(tb.length, "lenght")} → ${num(ta.length, "lenght")}</span></div></div>`;
+    if (!changed.length) h += `<p class="same">Nenhum gráfico muda: o painel depois de gravar é igual ao de hoje.</p>`;
+    for (const g of changed) {
+      const items = g.changes.slice(0, 12).map((x) => {
+        const cat = g.measure === "lenght" ? "Total" : x.cat == null ? "(Em branco)" : String(x.cat);
+        const d = x.after - x.before;
+        return `<li><span>${esc(cat)}</span><span class="num">${num(x.before, g.measure)} → ${num(x.after, g.measure)} <span class="${d > 0 ? "up" : "down"}">${delta(x.after, x.before, g.measure)}</span></span></li>`;
+      }).join("");
+      const more = g.changes.length > 12 ? `<li class="same">e mais ${fmtInt(g.changes.length - 12)}</li>` : "";
+      h += `<div class="group" data-lit="${g.id}"><strong>${esc(g.title)}</strong><ul>${items}${more}</ul></div>`;
+    }
+    side.innerHTML = h;
+  });
+  $("dash-view").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-view]");
+    if (b && model.conference && !model.conference.loading) model.conference = { ...model.conference, view: b.dataset.view };
+  });
+  const light = (id) => { for (const el of page.querySelectorAll(".pbi-visual")) el.classList.toggle("lit", el.dataset.visual === id); };
+  side.addEventListener("mouseover", (ev) => { const g = ev.target.closest("[data-lit]"); light(g ? g.dataset.lit : null); });
+  side.addEventListener("mouseleave", () => light(null));
+}
+
 // Como um .alert do SwiftUI: pergunta antes de uma ação que muda a planilha.
 function ConfirmAlert(model) {
   const back = $("confirm");
@@ -1325,6 +1427,7 @@ function mount(model) {
   PlanilhaCard(model);
   TableBar(model);
   ConfirmAlert(model);
+  ConferenciaSheet(model);
   Toast(model);
 
   const actions = {
@@ -1338,6 +1441,9 @@ function mount(model) {
     "ask-organizar": () => model.askOrganizar(),
     "confirm-yes": () => { const c = model.confirm; model.confirm = null; if (c) c.run(); },
     "confirm-no": () => { model.confirm = null; },
+    conferir: () => model.conferir(),
+    "close-conferencia": () => { model.conference = null; },
+    "conferencia-gravar": () => { model.conference = null; model.gravar(); },
     csv: () => model.exportFile("csv"),
     copy: () => model.copyTable(),
     settings: () => { model.settingsOpen = true; },
@@ -1359,6 +1465,7 @@ function mount(model) {
     else if (ev.ctrlKey && k === "e") { ev.preventDefault(); if (model.result && model.result.rows.length) model.exportFile("xlsx"); }
     else if (ev.ctrlKey && k === "s") { ev.preventDefault(); if (!$("primary").disabled && $("primary").dataset.action === "gravar") model.gravar(); }
     else if (ev.key === "Escape" && model.confirm) model.confirm = null;
+    else if (ev.key === "Escape" && model.conference) model.conference = null;
     else if (ev.ctrlKey && k === ",") { ev.preventDefault(); model.settingsOpen = true; }
     else if (ev.key === "Escape" && model.settingsOpen) model.settingsOpen = false;
     else if (ev.ctrlKey && (k === "p" || k === "u")) ev.preventDefault();

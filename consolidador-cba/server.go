@@ -88,7 +88,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.5.0"
+const version = "1.6.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -261,7 +261,7 @@ func (a *app) config() Config {
 const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
 
 var staticTypes = map[string]string{
-	"app.js": "text/javascript; charset=utf-8", "core.js": "text/javascript; charset=utf-8",
+	"app.js": "text/javascript; charset=utf-8", "core.js": "text/javascript; charset=utf-8", "dash.js": "text/javascript; charset=utf-8",
 	"xlsx.full.min.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "icon.png": "image/png",
 }
 
@@ -523,6 +523,27 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		a.allow(p)
+		writeJSON(w, http.StatusOK, res)
+	})
+	// Conferir sem gravar (dash.go): everything Gravar does, in memory; the spreadsheet is not touched.
+	mux.HandleFunc("POST /api/planilha/conferir", func(w http.ResponseWriter, r *http.Request) {
+		p := a.config().Planilha
+		if p == "" {
+			writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
+			return
+		}
+		var req gravarReq
+		if err := json.NewDecoder(io.LimitReader(r.Body, 512<<20)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "Os dados não chegaram inteiros.")
+			return
+		}
+		a.writing.Lock() // not halfway through a Gravar
+		res, err := conferir(p, req)
+		a.writing.Unlock()
+		if err != nil {
+			writeError(w, http.StatusConflict, readFailure(err))
+			return
+		}
 		writeJSON(w, http.StatusOK, res)
 	})
 	mux.HandleFunc("POST /api/planilha/organizar", func(w http.ResponseWriter, r *http.Request) {

@@ -93,6 +93,25 @@ Mesma lógica do `ConsolidadoPath.xlsx` do Fator de Importação:
   desliga a tabela da consulta: a tabela fica com o mesmo nome (o dashboard continua apontando para ela), a consulta
   continua na pasta de trabalho como conexão, mas não escreve mais na aba.
 
+### Conferir sem gravar
+
+O botão **Conferir sem gravar**, ao lado do Gravar, faz tudo o que o Gravar faria (itens novos, completar,
+atualizar), mas numa cópia na memória: a planilha não é tocada e nenhuma cópia `.bak` é feita. Abre o painel do
+Power BI **KPI GHG - 2026** (*DASHBOARD - TECHNICAL FIGURES MCP 2026*) refeito no app, com a mesma página de
+1280 × 720 e cada gráfico na mesma posição, com o mesmo campo, filtro, cor e rótulo do `.pbix`. Ele também usa os
+tipos que a consulta do Power BI dá às colunas da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
+
+- **Planilha hoje / Depois de gravar** troca o painel entre a planilha como está e como ela ficaria.
+- Ao lado, **o que muda**: linhas, Order Quantity e Total Length antes e depois, e em cada gráfico as categorias com
+  outro valor (passar o mouse destaca o gráfico).
+- **Gravar** grava de verdade, como o botão azul.
+- Como no Power BI, o painel conta todas as linhas da aba, então um item em duas linhas conta duas vezes. O Total
+  Length é a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000.
+- Ficaram de fora só as partes que não aparecem ou não funcionam no `.pbix`: as três segmentações estão escondidas
+  atrás dos gráficos, e alguns filtros apontam para tabelas que não existem mais no modelo (CBA, Sales Orders). O
+  "Power Drum Moto" é uma pizza branca sem rótulo também no Power BI: o valor aparece passando o mouse. A data do
+  canto é a do dia da conferência; no Power BI ela é escrita à mão.
+
 ### Length
 
 A coluna **Length** (em metros) é `AT_MCP2_MOD_LEN_M × Order Quantity ÷ 1000`, a mesma conta da coluna calculada
@@ -194,6 +213,8 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
   só as colunas que a consolidação usa vão para a tela, numa tabela compacta (cada texto diferente uma vez). Lê também
   o que a planilha consolidada já tem.
 - `grid.go`: a leitura de uma aba inteira, linha por linha, para as listas BoQ.
+- `dash.go`: o Conferir sem gravar: o Gravar numa cópia na memória e a planilha antes e depois, só com as colunas do
+  painel do Power BI. O painel é desenhado por `ui/dash.js`.
 - `export.go`: a cópia em Excel, escrita em fluxo (o tamanho não pesa, nem com 1.700 colunas).
 - `main_windows.go`: a janela (WebView2, o mesmo componente do Teams e do Outlook novos). Sem o WebView2,
   abre a tela numa janela do Edge.

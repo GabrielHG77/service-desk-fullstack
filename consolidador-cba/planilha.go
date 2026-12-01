@@ -587,6 +587,19 @@ func tableBounds(ref string) (c1, r1, c2, r2 int, err error) {
 
 // writePlanilha adds (or, with Replace, rewrites) the rows in the spreadsheet itself; backup first copies it to .bak.xlsx.
 func writePlanilha(path string, req gravarReq, backup bool) (gravarResult, error) {
+	return applyPlanilha(path, req, backup, nil)
+}
+
+// conferirPlanilha does everything Gravar does, on a copy in memory: the spreadsheet is not touched and no backup is
+// made. It returns what Gravar would do and the workbook as it would be after.
+func conferirPlanilha(path string, req gravarReq) (gravarResult, []byte, error) {
+	var after []byte
+	res, err := applyPlanilha(path, req, false, &after)
+	return res, after, err
+}
+
+// applyPlanilha is Gravar. With dry set, the result goes to *dry instead of the file.
+func applyPlanilha(path string, req gravarReq, backup bool, dry *[]byte) (gravarResult, error) {
 	res := gravarResult{Path: path}
 	iDocReq, iItemReq, iFileReq := indexCanon(req.Columns, "Sales Doc."), indexCanon(req.Columns, "Item"), indexCanon(req.Columns, "Arquivo Origem")
 	if iDocReq < 0 || iItemReq < 0 {
@@ -594,7 +607,11 @@ func writePlanilha(path string, req gravarReq, backup bool) (gravarResult, error
 	}
 	var f *excelize.File
 	var err error
-	if _, statErr := os.Stat(path); statErr == nil {
+	if _, statErr := os.Stat(path); statErr == nil && dry != nil {
+		if f, err = excelize.OpenFile(path); err != nil {
+			return res, fmt.Errorf("não foi possível abrir %s: %w", filepath.Base(path), err)
+		}
+	} else if statErr == nil {
 		if f, res.Backup, err = openForWriting(path, backup); err != nil {
 			return res, err
 		}
@@ -750,6 +767,14 @@ func writePlanilha(path string, req gravarReq, backup bool) (gravarResult, error
 	}
 	if err := setUsedRange(f, lay.sheet, width, max(len(lay.rows), next-1)); err != nil {
 		return res, err
+	}
+	if dry != nil {
+		buf, err := f.WriteToBuffer()
+		if err != nil {
+			return res, err
+		}
+		*dry = buf.Bytes()
+		return res, nil
 	}
 	return res, saveSwapped(f, path)
 }

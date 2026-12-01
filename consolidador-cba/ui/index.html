@@ -67,6 +67,7 @@
             <button type="button" role="menuitem" data-action="choose-planilha">Trocar a planilha…</button>
           </div>
         </div>
+        <button class="btn" type="button" id="conferir" data-action="conferir" title="Faz tudo o que o Gravar faria, numa cópia na memória, e mostra o painel do Power BI antes e depois. A planilha não é tocada.">Conferir sem gravar</button>
         <button class="btn prominent" type="button" id="primary" data-action="gravar"><span>Gravar na planilha</span></button>
       </div>
     </header>
@@ -142,6 +143,30 @@
   </div>
 </div>
 
+<!-- Conferir sem gravar: o painel do Power BI, hoje e depois de gravar -->
+<div class="sheet-backdrop" id="conferencia" hidden>
+  <div class="sheet dash-sheet" role="dialog" aria-modal="true" aria-labelledby="dash-title">
+    <header class="dash-bar">
+      <div class="dash-titles">
+        <h2 id="dash-title">Conferir sem gravar</h2>
+        <p id="dash-sub"></p>
+      </div>
+      <div class="segmented" role="radiogroup" aria-label="Painel" id="dash-view">
+        <button type="button" role="radio" data-view="before">Planilha hoje</button>
+        <button type="button" role="radio" data-view="after">Depois de gravar</button>
+      </div>
+      <div class="dash-actions">
+        <button class="btn" type="button" data-action="close-conferencia">Fechar</button>
+        <button class="btn prominent" type="button" id="dash-gravar" data-action="conferencia-gravar">Gravar</button>
+      </div>
+    </header>
+    <div class="dash-body">
+      <div class="dash-stage" id="dash-stage"><div class="pbi-page" id="dash-page"></div></div>
+      <aside class="dash-changes" id="dash-changes" aria-label="O que muda"></aside>
+    </div>
+  </div>
+</div>
+
 <!-- .sheet: Ajustes -->
 <div class="sheet-backdrop" id="settings" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -208,6 +233,7 @@
 
 <script src="/ui/xlsx.full.min.js"></script>
 <script src="/ui/core.js"></script>
+<script src="/ui/dash.js"></script>
 <script src="/ui/app.js"></script>
 </body>
 </html>

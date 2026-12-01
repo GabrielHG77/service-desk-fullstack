@@ -141,5 +141,33 @@ test("a chave de um item é a mesma do planilha.go (boq_test.go, TestChaveDaList
   assert.strictEqual(CBA.boqRev("x_R15.xlsm"), 0);
 });
 
+// ---------- o painel do Power BI (ui/dash.js) ----------
+const DASH = require(path.join(__dirname, "..", "ui", "dash.js"));
+const vis = (id) => DASH.VISUALS.find((v) => v.id === id);
+const dashTable = {
+  cols: ["Order Quantity", "AT_MCP2_PIT_M", "AT_MCP2_FKT_ANG", "CC_VBAP_KWMENG", "AT_MCP2_MOD_LEN_M", "AT_MCP2_CTR_CRD_TYP", "AT_MCP2_RD_VOT"],
+  rows: [[2, "60", "15,2", 2, "780", "MC2", 24], [3, "90", 45, 3, "1.110", "XX", "24"], [1, "120", null, 1, null, "NA", null], [4, null, "2,5", 4, "500", "DC", 12], [null, "60", 30, null, "780", "MC2", 24]]
+};
+
+test("painel: tipos da consulta do Power BI (Int64 arredonda para o par), filtros e soma de Order Quantity", () => {
+  assert.deepStrictEqual(DASH.aggregate(dashTable, vis("pitch")).map((d) => [d.cat, d.value]), [["90", 3], ["60", 2]]);
+  assert.deepStrictEqual(DASH.aggregate(dashTable, vis("curve")).map((d) => [d.cat, d.value]), [[2, 4], [45, 3], [15, 2]]);
+  assert.deepStrictEqual(DASH.aggregate(dashTable, vis("drum-moto")).map((d) => [d.cat, d.value]), [[null, 4]]);
+  assert.deepStrictEqual(DASH.aggregate(dashTable, vis("cards")).map((d) => [d.cat, d.value]), [["DC", 4], ["MC2", 2], ["NA", 1]]);
+  assert.deepStrictEqual(DASH.aggregate(dashTable, vis("voltage")).map((d) => [d.cat, d.value]), [[24, 5]]);
+});
+
+test("painel: Total Length é a coluna lenght do Power BI (MOD_LEN × KWMENG ÷ 1000) e compare acha o que muda", () => {
+  const [len] = DASH.aggregate(dashTable, vis("length"));
+  assert.strictEqual(Math.round(len.value * 100) / 100, 6.89);
+  const after = { cols: dashTable.cols, rows: [...dashTable.rows, [5, "60", 30, 5, "1000", "MC2", 24]] };
+  const changed = DASH.compare(dashTable, after).filter((c) => c.changes.length).map((c) => c.id);
+  assert.deepStrictEqual(changed, ["pitch", "cards", "curve", "voltage", "length"]);
+  assert.deepStrictEqual(DASH.totals(after), { rows: 6, qty: 15, length: len.value + 5 });
+  assert.strictEqual((DASH.render(after, { date: "01/12/2026" }).match(/class="pbi-visual/g) || []).length, 16);
+  assert.strictEqual(DASH.theme(1, 0.6), "#999999");
+  assert.strictEqual(DASH.theme(0, -0.5), "#808080");
+});
+
 console.log(`\n${passed} ok, ${failed} com falha`);
 process.exit(failed ? 1 : 0);

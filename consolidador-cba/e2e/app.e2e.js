@@ -5,6 +5,7 @@
 "use strict";
 const { chromium } = require("playwright");
 const { execFileSync, spawn } = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -158,6 +159,28 @@ async function main() {
     check("aba SAP sem pasta ainda", await page.isVisible("#empty"));
     await openFolder(sapDir);
     check("botão: 3 novos e 1 a atualizar", (await primary()).trim() === "Gravar 3 novos e atualizar 1", await primary());
+
+    // Conferir sem gravar: o painel do Power BI hoje e depois, e a planilha não muda.
+    const stamp = (f) => (fs.existsSync(f) ? crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex") + fs.statSync(f).mtimeMs : "");
+    const bak = path.join(out, "Consolidado_CBA.bak.xlsx");
+    const antes = stamp(planilha) + stamp(bak);
+    await page.click("#conferir");
+    await page.waitForFunction(() => window.cbaModel.conference && !window.cbaModel.conference.loading);
+    const sub = await page.textContent("#dash-sub");
+    check("conferência diz o que o Gravar faria", sub.includes("Nada foi gravado. Gravar faria: 3 itens novos, 1 a atualizar"), sub);
+    check("os 16 visuais do Power BI", (await page.$$("#dash-page .pbi-visual")).length === 16);
+    const pitch = async () => page.$$eval('[data-visual="pitch"] text', (els) => els.map((e) => e.textContent).join(" | "));
+    check("Pitch depois de gravar", (await pitch()) === "60 5 (83,3%) | 72 1 (16,7%)", await pitch());
+    const changes = await page.textContent("#dash-changes");
+    check("lista do que muda", changes.includes("Pitch") && changes.includes("4 → 5") && changes.includes("Linhas na planilha4 → 7"), changes);
+    await page.waitForTimeout(400); // o fim da animação da janela
+    await page.screenshot({ path: path.join(tmp, "conferencia.png") });
+    await page.click('#dash-view [data-view="before"]');
+    check("Pitch na planilha de hoje", (await pitch()) === "60 4 (100,0%)", await pitch());
+    await page.keyboard.press("Escape");
+    check("fecha com Esc", await page.isHidden("#conferencia"));
+    check("a conferência não tocou na planilha nem na cópia .bak", stamp(planilha) + stamp(bak) === antes);
+
     t = await gravar();
     check("gravou e atualizou", t.includes("3 itens novos gravados e 1 item atualizado"), t);
     pl = readPlanilha();

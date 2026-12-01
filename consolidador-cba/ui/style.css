@@ -503,7 +503,7 @@ li[aria-selected="true"] .spinner { border-color: rgba(127, 127, 127, .4); borde
 .pbi-box { position: relative; width: 100%; overflow: hidden; aspect-ratio: var(--ratio); }
 .pbi-card.tall .pbi-box { aspect-ratio: auto; flex: 1; min-height: 180px; }
 .pbi-plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
-@container (max-width: 900px) {
+@container (max-width: 700px) {
   .pbi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pbi-card { grid-column: span 1; grid-row: auto; }
   .pbi-card.tall { grid-column: span 2; }
@@ -514,10 +514,16 @@ li[aria-selected="true"] .spinner { border-color: rgba(127, 127, 127, .4); borde
   .pbi-card, .pbi-card.tall { grid-column: auto; }
 }
 
-/* O que muda ao gravar */
-.changes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-items: start; }
-.changes > h2 { grid-column: 1 / -1; margin: 6px 0 0; font: 700 17px/1.3 var(--font-display); }
-.changes > p { grid-column: 1 / -1; margin: 0; color: var(--ink-2); font-size: 13px; }
+/* O que muda ao gravar: na lateral, ao lado dos gráficos; embaixo deles quando a janela é estreita */
+.conf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.changes { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; max-height: calc(100vh - 120px); overflow: auto; }
+.changes > h2 { margin: 0; font: 700 17px/1.3 var(--font-display); }
+.changes > p { margin: 0; color: var(--ink-2); font-size: 13px; }
+@media (max-width: 1100px) {
+  .conf-layout { grid-template-columns: minmax(0, 1fr); }
+  .changes { position: static; max-height: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .changes > h2, .changes > p { grid-column: 1 / -1; }
+}
 .change { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
 .change:hover, .change.lit { border-color: var(--ink); }
 .change strong { font-size: 13.5px; }

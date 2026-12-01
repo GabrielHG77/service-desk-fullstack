@@ -104,7 +104,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.9.0"
+const version = "1.9.1"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {

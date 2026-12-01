@@ -125,7 +125,7 @@ da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
 - Em cima, os totais de **antes → depois**: linhas, Order Quantity, Total Length, itens completados e atualizados.
 - **Planilha hoje / Depois de gravar** troca os gráficos entre a planilha como está e como ela ficaria. O gráfico que
   muda ao gravar fica com borda preta, fundo amarelo claro e o quanto muda no título.
-- Embaixo, **o que muda** em cada gráfico, categoria por categoria (passar o mouse destaca o gráfico; clicar leva até ele).
+- Ao lado, **o que muda** em cada gráfico, categoria por categoria (passar o mouse destaca o gráfico; clicar leva até ele).
 - **Gravar** grava de verdade, como o botão amarelo.
 - Como no Power BI, o painel conta todas as linhas da aba, então um item em duas linhas conta duas vezes. O Total
   Length é a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000.

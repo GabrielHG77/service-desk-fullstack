@@ -202,3 +202,15 @@ func TestEndpointDaListaBoQ(t *testing.T) {
 		t.Errorf("scan sem caminho = %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestListaDeColunasDeCadaProcesso(t *testing.T) {
+	a, h := newTestApp(t, &fakeDesk{})
+	body := `{"columns":["Sales Doc.","Item","AT_MCP2_PIT_M"],"extras":false,"boqColumns":["Item","System Type"],"boqExtras":true}`
+	if w := do(h, a, "PUT", "/api/config", strings.NewReader(body), true); w.Code != 200 {
+		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	}
+	c := newApp(a.host, a.cfgPath, &fakeDesk{}).config() // lido de novo do arquivo, como na próxima abertura
+	if strings.Join(c.Columns, ",") != "Sales Doc.,Item,AT_MCP2_PIT_M" || c.Extras || strings.Join(c.BoqColumns, ",") != "Item,System Type" || !c.BoqExtras {
+		t.Errorf("config = %+v", c)
+	}
+}

@@ -6,7 +6,7 @@ cada característica (`Internal char no.`) em uma coluna e junta tudo em uma tab
 uma linha por item de ordem de venda.
 
 Lê também as **listas BoQ** (`Sales BoQ List .xlsm`), que já vêm organizadas, um item por linha: aba **Listas BoQ**
-na barra lateral. Os dois tipos gravam na mesma planilha, com a coluna **Length**, sem item duplicado.
+na barra lateral. Os dois tipos gravam na mesma planilha, sem item duplicado, e cada um tem a sua lista de colunas.
 
 Mesmo formato do `mqtt-panel` e do `FatorImportacao`: um executável só, baixado de `dist/`,
 sem instalador e sem privilégio de administrador.
@@ -85,7 +85,7 @@ Mesma lógica do `ConsolidadoPath.xlsx` do Fator de Importação:
 - Uma característica só existe nos itens daquele tipo de produto: as AT_MCP2_ da lista padrão são dos
   transportadores (materiais AT-RM…); rolos (RD-…) e motores (MC-…) têm outras, como RD_RL_LEN_M ou RD_TU_MAT. Num
   item que não é transportador, essas colunas ficam em branco porque o SAP não tem o valor. Para ver as de outro
-  tipo, ponha os códigos na lista (Ajustes > Colunas) e regrave.
+  tipo, marque os códigos em Ajustes > Colunas de cada processo e regrave.
 - Com a planilha aberta no Excel, o Windows não deixa gravar: o app avisa para fechar.
 - A planilha e a cópia `.bak` são ignoradas se estiverem dentro da pasta DadosCBA.
 - Se a aba é a saída de uma **consulta do Power Query** (Dados > Obter Dados, carregada numa tabela), o card avisa.
@@ -112,13 +112,26 @@ tipos que a consulta do Power BI dá às colunas da tabela List1: Curve Angle `1
   "Power Drum Moto" é uma pizza branca sem rótulo também no Power BI: o valor aparece passando o mouse. A data do
   canto é a do dia da conferência; no Power BI ela é escrita à mão.
 
-### Length
+### Colunas de cada processo
 
-A coluna **Length** (em metros) é `AT_MCP2_MOD_LEN_M × Order Quantity ÷ 1000`, a mesma conta da coluna calculada
-`lenght` do Power BI (sem o Order Quantity, vale o `CC_VBAP_KWMENG`). Entra nos dois tipos de arquivo, na tabela, na
-planilha e nas cópias, depois das colunas da lista (ou onde ela estiver na lista de Ajustes). Sem o comprimento ou a
-quantidade, fica em branco. Para os itens já gravados ganharem a coluna, basta **Gravar** (ela está em branco neles,
-então Gravar completa).
+Em **Ajustes > Colunas de cada processo**, **Arquivos do SAP** e **Listas BoQ** têm cada um a sua lista: o que vai
+para a tabela, a planilha e as cópias quando a leitura é daquele tipo. Ajustes abre na lista da aba que está aberta.
+
+- Uma caixinha por coluna. Em cima, as marcadas, na ordem do Excel; as setas mudam a ordem. Embaixo, as outras que os
+  arquivos daquele processo trouxeram: as características do SAP, ou as colunas das listas BoQ. A busca filtra, e
+  **Marcar as que aparecem** marca de uma vez as que a busca mostra (por exemplo todas as `AT_MCP2_RD`).
+- Nas listas BoQ, as colunas que viram colunas do SAP mostram de onde vêm (`AT_MCP2_MOD_LEN_M ← Module Length (ML)`).
+  Qualquer outra coluna da lista também pode entrar, com o nome dela (System Type, Conveyor Speed (v)…).
+- **Incluir também as não marcadas** é de cada processo: todas as colunas dos arquivos daquele tipo entram, as não
+  marcadas no fim.
+- **Voltar à lista padrão** desfaz só a lista do processo escolhido; **Editar a lista como texto** serve para colar uma
+  lista pronta.
+- Na primeira vez, a lista das listas BoQ começa igual à do SAP (até a 1.6 era uma só).
+- Para organizar a planilha, a ordem do app é a lista do SAP e depois o que só a das listas BoQ tem, seja qual for a
+  aba aberta.
+
+A coluna **Length** que a 1.5 e a 1.6 gravavam saiu: o comprimento é feito à mão na planilha. A coluna que já estiver
+na planilha fica como está, e o app não escreve mais nela.
 
 ### Sem itens duplicados
 
@@ -162,7 +175,7 @@ então Gravar completa).
   (como uma coluna Obs) ficam depois das do app, com os dados. Pedido, item e quantidade viram números, e
   Created On vira data. Uma Tabela do Excel na aba é refeita com o mesmo nome. Antes, a cópia `.bak.xlsx`
   (se estiver ligada nos Ajustes).
-- **Incluir características fora da lista** também vale para organizar. Ligado, as características dos arquivos que
+- **Incluir também as não marcadas** (da lista do processo aberto) também vale para organizar. Ligado, as características dos arquivos que
   não estão na lista entram na planilha como colunas. Desligado, as que já estiverem lá (gravadas quando estava
   ligado) contam como diferença, e organizar tira essas colunas, com os dados delas, deixando só as da lista de
   Ajustes. A confirmação diz quantas saem. Colunas escritas à mão, como uma Obs, não são características dos arquivos
@@ -222,7 +235,7 @@ arquivos ficam na memória enquanto o app está aberto; o F5 só lê de novo os 
   IFileSaveDialog), chamadas direto.
 - `install_windows.go`: `--instalar` e `--desinstalar`.
 - `planilha.go`: a planilha consolidada (acrescentar os novos, regravar, organizar), com `excelize`.
-- `ui/`: a tela. `core.js` tem a transformação (a mesma lógica da consulta, a leitura das listas BoQ, o Length e a
+- `ui/`: a tela. `core.js` tem a transformação (a mesma lógica da consulta, a leitura das listas BoQ e a
   junção sem duplicados) e `app.js` a interface, organizada
   como um app SwiftUI: view model observável, views pequenas, barra lateral + detalhe, sheet de ajustes e tabela
   que só desenha as linhas visíveis. `xlsx.full.min.js` é a SheetJS 0.18.5 (Apache-2.0, ver `LICENSE-sheetjs.txt`),

@@ -213,6 +213,7 @@ class AppModel {
     this.mode = "none";        // none | folder | sample
     this.kind = "sap";         // sap | boq: a aba Data do SAP ou as listas BoQ, cada uma com a sua pasta
     this.folders = { sap: "", boq: "" };
+    this.available = { sap: [], boq: [] }; // as colunas que os arquivos de cada processo trouxeram (para os Ajustes)
     this.folder = "";
     this.failure = "";
     this.files = [];
@@ -234,7 +235,7 @@ class AppModel {
     this.show = "all";         // all | new | saved: filtro da tabela
     this.confirm = null;       // pergunta aberta antes de regravar
     this.conference = null;    // Conferir sem gravar: { loading } ou { before, after, result, changes, view }
-    observable(this, ["phase", "mode", "kind", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
+    observable(this, ["phase", "mode", "kind", "available", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
       "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm", "conference"]);
   }
 
@@ -246,8 +247,12 @@ class AppModel {
       this.settings = {
         sheet: c.sheet || d.sheet,
         decimal: c.decimal === "." ? "." : ",",
-        columns: CBA.listColumns({ columns: Array.isArray(c.columns) && c.columns.length ? c.columns : d.columns }),
+        columns: CBA.cleanColumns(Array.isArray(c.columns) && c.columns.length ? c.columns : d.columns),
         extras: !!c.extras,
+        // Até a 1.6 as listas BoQ usavam a mesma lista do SAP: ela é o ponto de partida da lista própria delas.
+        boqColumns: CBA.cleanColumns(Array.isArray(c.boqColumns) && c.boqColumns.length ? c.boqColumns
+          : Array.isArray(c.columns) && c.columns.length ? c.columns : d.boqColumns),
+        boqExtras: !!c.boqExtras,
         repeated: c.repeated === "all" ? "all" : "first",
         backup: c.backup !== false,
         theme: themeOf(c.theme),
@@ -419,9 +424,11 @@ class AppModel {
     const parts = done.filter((d) => d.part).map((d) => d.part);
     const msgs = done.flatMap((d) => d.msgs);
 
-    const res = CBA.combine(parts, s);
+    const res = CBA.combine(parts, s, kind);
     res.fileCount = parts.length;
     res.kind = kind;
+    if (parts.length) this.available = { ...this.available, [kind]: res.chars };
+    const own = CBA.columnsOf(s, kind);
     for (const text of res.notes) msgs.push({ level: "info", text });
     // Os arquivos do SAP trazem centenas de características; a lista de colunas escolhe as que vão para o Excel,
     // como a consulta fazia. Isso é uma nota, não um aviso, e o botão de incluir só aparece quando são poucas.
@@ -429,14 +436,15 @@ class AppModel {
     if (n) {
       const few = n <= 10;
       const names = few ? res.extras.join(", ") : res.extras.slice(0, 5).join(", ") + "…";
+      const what = kind === "boq" ? ["coluna das listas", "colunas das listas"] : ["característica", "características"];
       msgs.push({
         level: "info",
-        text: s.extras
-          ? `${plural(n, "característica fora da lista entrou", "características fora da lista entraram")} no fim da tabela: ${names}.`
+        text: own.extras
+          ? `${plural(n, what[0] + " fora da lista entrou", what[1] + " fora da lista entraram")} no fim da tabela: ${names}.`
           : n === 1
-            ? `1 característica dos arquivos não está na lista de colunas e ficou de fora: ${names}.`
-            : `${fmtInt(n)} características dos arquivos não estão na lista de colunas e ficaram de fora, como na consulta do Power Query: ${names}.${few ? "" : " Para levar todas, ligue Ajustes > Incluir características fora da lista."}`,
-        addExtras: !s.extras && few
+            ? `1 ${what[0]} dos arquivos não está na lista de colunas e ficou de fora: ${names}.`
+            : `${fmtInt(n)} ${what[1]} dos arquivos não estão na lista de colunas e ficaram de fora${kind === "sap" ? ", como na consulta do Power Query" : ""}: ${names}.${few ? "" : " Para escolher quais entram, abra Ajustes > Colunas."}`,
+        addExtras: !own.extras && few
       });
     }
     for (const f of files) if (f.temp) msgs.push({ level: "info", file: f.rel, text: "Ignorado: é o arquivo temporário que o Excel cria enquanto alguém está com o original aberto." });
@@ -455,7 +463,9 @@ class AppModel {
     this.settings = { ...this.settings, ...patch };
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.native.saveConfig(this.settings).catch((err) => this.notify(err.message, "error")), 300);
-    if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme")) return;
+    // Só o que muda a tabela aberta a refaz: a lista do outro processo, o tema e a cópia .bak não.
+    const other = this.kind === "boq" ? ["columns", "extras", "sheet", "repeated"] : ["boqColumns", "boqExtras"];
+    if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme" || k === "kind" || other.includes(k))) return;
     // A chave ou o campo mudam na hora; a tabela é refeita logo depois, para a tela poder mostrar a mudança antes
     // (com os arquivos do SAP, refazer leva um ou dois segundos, e com as características fora da lista, mais).
     this.busy = true;
@@ -464,7 +474,11 @@ class AppModel {
     this.applyTimer = setTimeout(() => this.consolidate(), 40);
   }
   resetSettings() { this.updateSettings(CBA.defaultSettings()); }
-  includeExtras() { if (this.result) this.updateSettings({ columns: [...this.settings.columns, ...this.result.extras] }); }
+  includeExtras() {
+    if (!this.result) return;
+    const key = this.kind === "boq" ? "boqColumns" : "columns";
+    this.updateSettings({ [key]: [...CBA.columnsOf(this.settings, this.kind).columns, ...this.result.extras] });
+  }
 
   toggleSort(col) {
     const s = this.sort;
@@ -551,8 +565,11 @@ class AppModel {
     const s = this.settings, res = this.result, pl = this.planilha;
     const inFile = new Set((pl ? pl.header : []).map(CBA.canon));
     const inData = new Set(res ? res.cols : []);
-    let cols = CBA.listColumns(s).filter((c) => inFile.has(CBA.canon(c)) || inData.has(c));
-    if (s.extras && res) cols = cols.concat(res.extras.filter((c) => !cols.includes(c)));
+    // A ordem do app é a lista do SAP e depois a das listas BoQ (o que só ela tem), seja qual for a aba aberta: as duas
+    // gravam na mesma planilha, e organizar numa aba não pode bagunçar as colunas da outra.
+    const both = [...s.columns, ...s.boqColumns.filter((c) => !s.columns.includes(c))];
+    let cols = both.filter((c) => inFile.has(CBA.canon(c)) || inData.has(c));
+    if (CBA.columnsOf(s, this.kind).extras && res) cols = cols.concat(res.extras.filter((c) => !cols.includes(c)));
     return cols;
   }
 
@@ -580,7 +597,7 @@ class AppModel {
     const missing = std.filter((c, k) => !found.some((f) => f.k === k));
     if (missing.length) items.push(`${plural(missing.length, "coluna do app falta", "colunas do app faltam")}: ${list(missing)}`);
     if (!found.every((f, j) => j === 0 || f.k > found[j - 1].k)) items.push("As colunas do app estão em outra ordem.");
-    const outside = new Set(this.settings.extras ? [] : this.result.extras.map(CBA.canon));
+    const outside = new Set(CBA.columnsOf(this.settings, this.kind).extras ? [] : this.result.extras.map(CBA.canon));
     const unknown = head.map((h, i) => (h && stdC.indexOf(CBA.canon(h)) < 0 ? i : -1)).filter((i) => i >= 0);
     const drop = unknown.filter((i) => outside.has(CBA.canon(head[i])));
     const kept = unknown.filter((i) => !outside.has(CBA.canon(head[i])));
@@ -1255,28 +1272,17 @@ function SettingsSheet(model) {
   model.observe(["settingsOpen", "settings"], () => {
     const s = model.settings;
     if (document.activeElement !== sheetInput) sheetInput.value = s.sheet;
-    if (document.activeElement !== columns) columns.value = s.columns.join("\n");
-    extras.checked = s.extras;
     $("opt-backup").checked = s.backup;
     document.documentElement.dataset.theme = s.theme;
     for (const b of document.querySelectorAll("#opt-theme [data-theme-choice]")) b.setAttribute("aria-checked", String(b.dataset.themeChoice === s.theme));
     for (const b of document.querySelectorAll("#opt-decimal [data-decimal]")) b.setAttribute("aria-checked", String(b.dataset.decimal === s.decimal));
     for (const b of document.querySelectorAll("#opt-repeated [data-repeated]")) b.setAttribute("aria-checked", String(b.dataset.repeated === s.repeated));
     const open = model.settingsOpen;
-    if (open && back.hidden) { lastFocus = document.activeElement; back.hidden = false; sheetInput.focus(); }
+    if (open && back.hidden) { lastFocus = document.activeElement; back.hidden = false; picker.open(model.kind); $("col-search").focus(); }
     if (!open && !back.hidden) { back.hidden = true; if (lastFocus) lastFocus.focus(); }
   });
   sheetInput.addEventListener("change", () => model.updateSettings({ sheet: sheetInput.value.trim() || "Data" }));
-  let typing;
-  columns.addEventListener("input", () => {
-    clearTimeout(typing);
-    typing = setTimeout(() => {
-      const cols = [];
-      for (const line of columns.value.split(/\r?\n/)) { const c = line.trim(); if (c && !cols.includes(c)) cols.push(c); }
-      model.updateSettings({ columns: cols });
-    }, 500);
-  });
-  extras.addEventListener("change", () => model.updateSettings({ extras: extras.checked }));
+  const picker = ColumnPicker(model, columns, extras);
   $("opt-backup").addEventListener("change", (ev) => model.updateSettings({ backup: ev.target.checked }));
   $("opt-theme").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-theme-choice]");
@@ -1291,6 +1297,94 @@ function SettingsSheet(model) {
     if (b) model.updateSettings({ repeated: b.dataset.repeated });
   });
   back.addEventListener("click", (ev) => { if (ev.target === back) model.settingsOpen = false; });
+}
+
+// Ajustes > Colunas de cada processo: a lista do SAP e a das listas BoQ, uma caixinha por coluna. Em cima as marcadas,
+// na ordem em que vão para o Excel (as setas mudam a ordem); embaixo as outras que os arquivos daquele processo
+// trouxeram, com busca. A caixa de texto embaixo edita a mesma lista.
+function ColumnPicker(model, textarea, extras) {
+  const list = $("col-list"), search = $("col-search");
+  let kind = "sap", query = "";
+  const keys = () => (kind === "boq" ? ["boqColumns", "boqExtras"] : ["columns", "extras"]);
+  const current = () => CBA.columnsOf(model.settings, kind).columns;
+  const save = (cols) => model.updateSettings({ [keys()[0]]: CBA.cleanColumns(cols) });
+  const arrow = (d) => `<svg viewBox="0 0 20 20" aria-hidden="true">${d === "up" ? ICON.up : ICON.down}</svg>`;
+  const hintOf = (c, seen) => {
+    if (kind === "boq" && CBA.BOQ_SOURCES[c]) return { text: "← " + CBA.BOQ_SOURCES[c] };
+    if (CBA.BASE_COLS.includes(c)) return null;
+    if (seen.size && !seen.has(c)) return { text: "não veio nos arquivos lidos", warn: true };
+    return null;
+  };
+  const isCode = (c) => /^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(c);
+  function draw() {
+    const cols = current();
+    const seen = new Set(model.available[kind]);
+    for (const b of document.querySelectorAll("#cols-kind [data-cols-kind]")) b.setAttribute("aria-checked", String(b.dataset.colsKind === kind));
+    if (document.activeElement !== textarea) textarea.value = cols.join("\n");
+    extras.checked = CBA.columnsOf(model.settings, kind).extras;
+    $("extras-label").textContent = kind === "boq" ? "Incluir também as colunas das listas não marcadas" : "Incluir também as características não marcadas";
+    const q = fold(query.trim());
+    const match = (c) => !q || fold(c).includes(q) || (kind === "boq" && CBA.BOQ_SOURCES[c] && fold(CBA.BOQ_SOURCES[c]).includes(q));
+    const marked = new Set(cols);
+    const rest = [...CBA.BASE_COLS, ...(kind === "boq" ? Object.keys(CBA.BOQ_SOURCES) : []), ...model.available[kind]]
+      .filter((c, i, all) => !marked.has(c) && all.indexOf(c) === i);
+    const shownMarked = cols.map((c, i) => [c, i]).filter(([c]) => match(c));
+    const shownRest = rest.filter(match);
+    const item = (c, i, on) => {
+      const h = hintOf(c, seen);
+      return `<li><label><input type="checkbox" data-col="${esc(c)}"${on ? " checked" : ""}><span class="name${isCode(c) ? " code" : ""}" title="${esc(c)}">${esc(c)}</span>` +
+        (h ? `<span class="hint${h.warn ? " warn" : ""}">${esc(h.text)}</span>` : "") + `</label>` +
+        (on ? `<button class="move" type="button" data-move="-1" data-at="${i}" aria-label="Subir ${esc(c)}"${i === 0 ? " disabled" : ""}>${arrow("up")}</button>` +
+          `<button class="move" type="button" data-move="1" data-at="${i}" aria-label="Descer ${esc(c)}"${i === cols.length - 1 ? " disabled" : ""}>${arrow("down")}</button>` : "") + `</li>`;
+    };
+    const LIMIT = 300;
+    let h = `<li class="sub">Marcadas, na ordem do Excel</li>` + (shownMarked.length ? shownMarked.map(([c, i]) => item(c, i, true)).join("") : `<li class="note">${q ? "Nenhuma marcada com esse nome." : "Nenhuma."}</li>`);
+    h += `<li class="sub">${kind === "boq" ? "Outras colunas das listas" : "Outras colunas e características dos arquivos"}</li>`;
+    h += shownRest.length ? shownRest.slice(0, LIMIT).map((c) => item(c, -1, false)).join("") : `<li class="note">${model.available[kind].length ? (q ? "Nenhuma com esse nome." : "Todas estão marcadas.") : `Abra a aba ${kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"} para ver as colunas dos arquivos.`}</li>`;
+    if (shownRest.length > LIMIT) h += `<li class="note">e mais ${fmtInt(shownRest.length - LIMIT)}: use a busca.</li>`;
+    const top = list.scrollTop;
+    list.innerHTML = h;
+    list.scrollTop = top;
+    $("col-count").textContent = `${fmtInt(cols.length)} marcadas de ${fmtInt(new Set([...cols, ...rest]).size)}`;
+    $("col-mark").hidden = !q || !shownRest.length;
+    $("col-mark").textContent = `Marcar as ${fmtInt(Math.min(shownRest.length, LIMIT))} que aparecem`;
+    $("col-footer").textContent = kind === "boq"
+      ? "Marque as colunas que vão para o consolidado quando a leitura é das listas BoQ; as setas mudam a ordem. As com ← vêm da coluna da lista indicada; as outras entram com o nome da lista."
+      : "Marque as colunas que vão para o consolidado quando a leitura é dos arquivos do SAP; as setas mudam a ordem. Sales Doc. e Item são necessárias para gravar na planilha.";
+  }
+  model.observe(["settings", "available", "settingsOpen"], () => { if (model.settingsOpen) draw(); });
+  list.addEventListener("change", (ev) => {
+    const box = ev.target.closest("[data-col]");
+    if (!box) return;
+    const c = box.dataset.col, cols = current();
+    save(box.checked ? [...cols, c] : cols.filter((x) => x !== c));
+  });
+  list.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-move]");
+    if (!b || b.disabled) return;
+    const cols = current().slice(), i = +b.dataset.at, j = i + +b.dataset.move;
+    if (j < 0 || j >= cols.length) return;
+    [cols[i], cols[j]] = [cols[j], cols[i]];
+    save(cols);
+  });
+  $("cols-kind").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-cols-kind]");
+    if (b) { kind = b.dataset.colsKind; query = ""; search.value = ""; list.scrollTop = 0; draw(); }
+  });
+  let typingSearch;
+  search.addEventListener("input", () => { clearTimeout(typingSearch); typingSearch = setTimeout(() => { query = search.value; draw(); }, 120); });
+  // As não marcadas que a busca mostra (por exemplo todas as AT_MCP2_RD) entram de uma vez, no fim da lista.
+  $("col-mark").addEventListener("click", () => {
+    save([...current(), ...[...list.querySelectorAll("input[data-col]:not(:checked)")].map((x) => x.dataset.col)]);
+  });
+  $("col-default").addEventListener("click", () => save(CBA.defaultSettings()[keys()[0]]));
+  let typing;
+  textarea.addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => save(textarea.value.split(/\r?\n/)), 500);
+  });
+  extras.addEventListener("change", () => model.updateSettings({ [keys()[1]]: extras.checked }));
+  return { open(k) { kind = k; query = ""; search.value = ""; list.scrollTop = 0; draw(); } };
 }
 
 // Em cima da tabela: Todas / Novas / Já gravadas, para conferir antes de gravar, e Regravar o arquivo aberto.

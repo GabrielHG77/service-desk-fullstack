@@ -50,8 +50,8 @@ function sapFiles() {
 
 const BOQ_HEAD = ["Layout Position Number", "SAP POS Number", "SAP Material \nNumber", "Qty of Modules", "Module Length (ML)", "Pitch (P)",
   "Between Frames (BF)", "Belt Type", "Function Angle", "Motor Power (Main Drive)", "Motor Voltage (Main Drive)", "Gear Ratio (Main Drive)",
-  "Motor Power (Motor Type 2)", "Control Card\nAbbreviation", "Electrical Interfaces", "Sensor Supplier"];
-const conveyor = (pos, mat, qty, len) => ["CC-" + pos, pos, mat, qty, len, 60, 420, "PolyV", null, 0.035, 24, 42, null, "MC", "AI", "Sick"];
+  "Motor Power (Motor Type 2)", "Control Card\nAbbreviation", "Electrical Interfaces", "Sensor Supplier", "System Type"];
+const conveyor = (pos, mat, qty, len) => ["CC-" + pos, pos, mat, qty, len, 60, 420, "PolyV", null, 0.035, 24, 42, null, "MC", "AI", "Sick", "R24V"];
 function boqFile(name, { date, su }, items) {
   book(path.join(boqDir, name), { BoQ: [
     ["#VALUE!", null, null, null, null, "Updated", 46261],
@@ -117,14 +117,15 @@ async function main() {
     // 0. O exemplo nas duas abas.
     await page.click('#empty [data-action="sample"]');
     await idle();
-    check("exemplo do SAP", (await model(() => window.cbaModel.result.rows.length)) === 4 && (await page.textContent("#grid thead")).includes("Length"));
+    check("exemplo do SAP, sem a coluna Length", (await model(() => window.cbaModel.result.rows.length)) === 4 && !(await page.textContent("#grid thead")).includes("Length"));
     await page.click('[data-kind="boq"]');
     await idle();
     check("aba BoQ sem pasta ainda", await page.isVisible("#empty"));
     check("aba BoQ explica a pasta das listas", (await page.textContent("#empty-intro")).includes("listas BoQ"));
     await page.click('#empty [data-action="sample"]');
     await idle();
-    check("exemplo das listas BoQ: 3 itens, revisões juntas", (await model(() => window.cbaModel.result.rows.map((r) => r.Length).join())) === "0.9,2.22,", await model(() => window.cbaModel.result.rows.map((r) => r.Length).join()));
+    const sample = await model(() => window.cbaModel.result.rows.map((r) => r.c.get("AT_MCP2_MOD_LEN_M") || "").join());
+    check("exemplo das listas BoQ: 3 itens, revisões juntas", sample === "900,1110,", sample);
     await page.click('[data-kind="sap"]');
     await idle();
     await page.click('[data-kind="boq"]');
@@ -132,13 +133,29 @@ async function main() {
 
     // 1. Listas BoQ: duas revisões da mesma obra e um pedido com o número do SAP.
     await openFolder(boqDir);
-    const boq = await model(() => window.cbaModel.result.rows.map((r) => [r["Sales Doc."], r.Item, r["Arquivo Origem"], r.c.get("AT_MCP2_MOD_LEN_M"), r.Length]));
+    const boq = await model(() => window.cbaModel.result.rows.map((r) => [r["Sales Doc."], r.Item, r["Arquivo Origem"], r.c.get("AT_MCP2_MOD_LEN_M")]));
     check("lê as 3 listas e junta as revisões: 4 itens", boq.length === 4, boq);
-    check("item da obra vem da REV02, com Length", JSON.stringify(boq[0]) === JSON.stringify([null, 10, "Obra_Sales_BoQ_List_R15_REV02.xlsm", "900", 0.9]), boq[0]);
+    check("item da obra vem da REV02", JSON.stringify(boq[0]) === JSON.stringify([null, 10, "Obra_Sales_BoQ_List_R15_REV02.xlsm", "900"]), boq[0]);
     const notes = await page.textContent("#issues-list");
     check("avisa das revisões", notes.includes("está em 2 revisões na pasta. Vale a mais nova (Obra_Sales_BoQ_List_R15_REV02.xlsm)"), notes);
     check("avisa do Sales Doc. em branco", notes.includes("Sales Doc. fica em branco"), notes);
-    check("Length na tabela", (await page.textContent("#grid thead")).includes("Length"));
+    // Ajustes: a lista das listas BoQ é só delas. Marcar System Type (uma coluna da lista que não vira coluna do SAP).
+    await page.keyboard.press("Control+,");
+    await page.waitForSelector("#settings:not([hidden])");
+    check("Ajustes abre na lista do processo aberto", (await page.getAttribute('#cols-kind [data-cols-kind="boq"]', "aria-checked")) === "true");
+    check("mostra de onde vem cada coluna da lista", (await page.textContent("#col-list")).includes("AT_MCP2_MOD_LEN_M← Module Length (ML)"));
+    await page.fill("#col-search", "system");
+    await page.waitForSelector('#col-list input[data-col="System Type"]');
+    await page.check('#col-list input[data-col="System Type"]');
+    await idle();
+    await page.fill("#col-search", "");
+    await page.waitForTimeout(300); // a busca e a animação da janela
+    await page.screenshot({ path: path.join(tmp, "ajustes.png") });
+    await page.click('#cols-kind [data-cols-kind="sap"]');
+    const sapList = await model(() => window.cbaModel.settings.columns);
+    check("a lista do SAP não ganhou System Type", !sapList.includes("System Type") && await page.isChecked('#col-list input[data-col="AT_MCP2_MOD_LEN_M"]'), sapList);
+    await page.click('[data-action="close-settings"]');
+    check("System Type na tabela das listas, sem Length", (await page.textContent("#grid thead")).includes("System Type") && !(await page.textContent("#grid thead")).includes("Length"));
 
     fs.writeFileSync(path.join(out, ".planilha"), planilha);
     await page.click("#primary"); // Escolher planilha…
@@ -147,9 +164,9 @@ async function main() {
     let t = await gravar();
     check("gravou 4 itens", t.includes("4 itens novos gravados"), t);
     let pl = readPlanilha();
-    check("planilha com Length e sem duplicados", pl.head.includes("Length") && pl.rows.length === 4 && new Set(pl.keys).size === 4, pl.keys);
+    check("planilha com System Type, sem Length e sem duplicados", pl.head.includes("System Type") && !pl.head.includes("Length") && pl.rows.length === 4 && new Set(pl.keys).size === 4, [pl.head, pl.keys]);
     const obra = pl.by["boq:Obra_Sales_BoQ_List_R15|10"];
-    check("obra: data da Order Date da REV02, comprimento da REV02", obra && obra["Created On"] === "06/08/2026" && obra.AT_MCP2_MOD_LEN_M === "900" && obra.Length === "0.9" && obra.AT_MCP2_RD_POW_M === "35", obra);
+    check("obra: data da Order Date da REV02, comprimento da REV02", obra && obra["Created On"] === "06/08/2026" && obra.AT_MCP2_MOD_LEN_M === "900" && obra["System Type"] === "R24V" && obra.AT_MCP2_RD_POW_M === "35", obra);
     check("obra, item 20: data em texto 7/2/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]["Created On"] === "07/02/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]);
     check("pedido com o número do SAP", pl.by["900|10"] && pl.by["900|10"]["Arquivo Origem"] === "Pedido_Sales_BoQ_List_R15_REV01.xlsm", pl.keys);
 
@@ -187,10 +204,10 @@ async function main() {
     check("7 itens, sem duplicados", pl.rows.length === 7 && new Set(pl.keys).size === 7, pl.keys);
     const p900 = pl.by["900|10"];
     check("900/10: valores do SAP, e o que só a lista tinha ficou", p900["Arquivo Origem"] === "BR10_06.xlsx" && p900.AT_MCP2_MOD_LEN_M === "1200" && p900.AT_MCP2_PIT_M === "72" &&
-      p900.AT_MCP2_RD_INT_TYP === "AI" && p900.Length === "1.2" && p900["SOrg."] === "BR10", p900);
+      p900.AT_MCP2_RD_INT_TYP === "AI" && p900["System Type"] === "R24V" && p900["SOrg."] === "BR10", p900);
     const p700 = pl.by["700|10"];
-    check("700/10 da exportação sem colunas: data, SOrg., quantidade e Length", p700["Created On"] === "14/08/2026" && p700["SOrg."] === "BR10" && p700["Order Quantity"] === "3" && p700.Length === "1.5", p700);
-    check("4711/10: Length = 1000 × 2 ÷ 1000", pl.by["4711|10"].Length === "2", pl.by["4711|10"]);
+    check("700/10 da exportação sem colunas: data, SOrg. e quantidade", p700["Created On"] === "14/08/2026" && p700["SOrg."] === "BR10" && p700["Order Quantity"] === "3", p700);
+    check("a tabela do SAP segue a lista do SAP", !(await page.textContent("#grid thead")).includes("System Type"));
 
     // 3. De volta às listas: a pasta reabre, e nada muda o que veio do SAP.
     await page.click('[data-kind="boq"]');
@@ -218,17 +235,18 @@ async function main() {
     pl = readPlanilha();
     check("Regravar as listas não passa por cima do SAP", t.includes("3 itens atualizados, 0 novos") && pl.rows.length === 7 && pl.by["900|10"]["Arquivo Origem"] === "BR10_06.xlsx" && pl.by["900|10"].AT_MCP2_MOD_LEN_M === "1200", [t, pl.by["900|10"]]);
 
-    // 6. Cópia em Excel com Length, e a próxima abertura volta nas listas.
+    // 6. Cópia em Excel com as colunas das listas, e a próxima abertura volta nas listas, com a lista de colunas guardada.
     await page.click("#more");
     await page.click('#more-menu [data-action="export"]');
     await toast();
     const copy = fs.readdirSync(out).find((f) => f.startsWith("Consolidado_CBA_2"));
     const copyHead = copy ? XLSX.utils.sheet_to_json(XLSX.read(fs.readFileSync(path.join(out, copy))).Sheets.Consolidado, { header: 1 })[0] : [];
-    check("cópia em Excel com a coluna Length", copyHead.includes("Length"), copyHead);
+    check("cópia em Excel com as colunas das listas", copyHead.includes("System Type") && !copyHead.includes("Length"), copyHead);
     await page.screenshot({ path: path.join(tmp, "boq.png") });
     await page.reload();
     await idle();
     check("reabre na aba BoQ, na pasta das listas", (await model(() => [window.cbaModel.kind, window.cbaModel.files.length].join())) === "boq,4");
+    check("as duas listas de colunas ficam guardadas", await model(() => window.cbaModel.settings.boqColumns.includes("System Type") && !window.cbaModel.settings.columns.includes("System Type")));
 
     check("sem erros na página", errors.length === 0, errors);
   } finally {

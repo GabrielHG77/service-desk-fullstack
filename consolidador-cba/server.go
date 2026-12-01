@@ -38,12 +38,15 @@ type Config struct {
 	ExportDir string   `json:"exportDir"`
 	Sheet     string   `json:"sheet"`
 	Decimal   string   `json:"decimal"`
-	Columns   []string `json:"columns"`
+	Columns   []string `json:"columns"` // the columns of the SAP files, in order
 	Extras    bool     `json:"extras"`
-	Repeated  string   `json:"repeated"`
-	Planilha  string   `json:"planilha"` // the consolidated spreadsheet the app keeps up to date
-	Backup    *bool    `json:"backup"`   // copy the spreadsheet to .bak.xlsx before writing; nil = yes
-	Theme     string   `json:"theme"`    // "auto" (follows Windows), "light" or "dark"
+	// The BoQ lists have their own list of columns; empty = the SAP list, as up to 1.6.
+	BoqColumns []string `json:"boqColumns"`
+	BoqExtras  bool     `json:"boqExtras"`
+	Repeated   string   `json:"repeated"`
+	Planilha   string   `json:"planilha"` // the consolidated spreadsheet the app keeps up to date
+	Backup     *bool    `json:"backup"`   // copy the spreadsheet to .bak.xlsx before writing; nil = yes
+	Theme      string   `json:"theme"`    // "auto" (follows Windows), "light" or "dark"
 }
 
 // theme is the page's data-theme, set when the page is served so a chosen theme shows from the first paint.
@@ -88,7 +91,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.6.0"
+const version = "1.7.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {

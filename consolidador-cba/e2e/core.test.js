@@ -143,6 +143,19 @@ test("cada processo com a sua lista de colunas; nas listas BoQ, qualquer coluna 
   assert.strictEqual(CBA.BOQ_SOURCES.AT_MCP2_MOD_LEN_M, "Module Length (ML)");
 });
 
+test("lista BoQ: posição repetida vira uma linha com a quantidade somada; Order Date de outra aba quando a lida não tem", () => {
+  const grid = boq({ order: "21382726" }, [conveyor(120, "AT-RM8811-E3", 13, 484), conveyor(120, "AT-RM8811-E3", 0, null), conveyor(130, "X", 1, 500), conveyor(130, "X", 2, 500)]);
+  grid.reason = "agrupada";
+  grid.sheet = "BoQ_Grouped_02072026 145339";
+  grid.tops = [{ sheet: "BoQ", rows: [[], [null, "Order Date:", 46205]] }];
+  const p = CBA.processBoq(grid, "Maxcam_Sales_BoQ_List_R15_REV03.xlsm", s);
+  assert.deepStrictEqual(p.rows.map((r) => [r["Sales Doc."], r.Item, r["Order Quantity"], r.c.get("CC_VBAP_KWMENG"), r.c.get("AT_MCP2_MOD_LEN_M"), CBA.serialToText(r["Created On"])]),
+    [[21382726, 120, 13, "13", "484", "02/07/2026"], [21382726, 130, 3, "3", "500", "02/07/2026"]]);
+  const texts = p.msgs.map((m) => m.text).join(" / ");
+  assert.ok(texts.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') && texts.includes('A Order Date (02/07/2026) veio da aba "BoQ".') &&
+    texts.includes("2 linhas repetem um SAP POS Number"), texts);
+});
+
 test("a chave de um item é a mesma do planilha.go (boq_test.go, TestChaveDaListaBoQ)", () => {
   const rev3 = "261112_172018C.Santos_Sales_BoQ_List_R15_REV03.xlsm";
   const key = (doc, item, origin) => CBA.rowKey({ "Sales Doc.": doc, Item: item, "Arquivo Origem": origin });

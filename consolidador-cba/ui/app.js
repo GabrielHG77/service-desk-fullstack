@@ -185,7 +185,8 @@ class NativeBridge {
 class FolderSource {
   constructor(native, path, kind) { this.native = native; this.path = path; this.kind = kind; }
   list() { return this.native.scan(this.path, this.kind); }
-  load(file, sheet) { return this.kind === "boq" ? this.native.grid(file.id, CBA.BOQ_SHEET) : this.native.sheet(file.id, sheet); }
+  // Lista BoQ: o programa escolhe a aba (a protegida, senão a BoQ_Grouped; ver boqSheet em grid.go).
+  load(file, sheet) { return this.kind === "boq" ? this.native.grid(file.id, "") : this.native.sheet(file.id, sheet); }
 }
 
 class SampleSource {
@@ -352,7 +353,7 @@ class AppModel {
     const files = this.files.map((f) => ({ ...f }));
     const todo = files.filter((f) => !f.temp);
     const kind = this.kind;
-    const keyOf = (f) => [kind, this.mode, f.rel, f.size, f.modified, kind === "boq" ? CBA.BOQ_SHEET : s.sheet].join("\u0000");
+    const keyOf = (f) => [kind, this.mode, f.rel, f.size, f.modified, kind === "boq" ? "boq" : s.sheet].join("\u0000");
     const done = new Array(todo.length); // por arquivo, na ordem da pasta: { part, msgs }
     this.busy = true;
     const settle = (i, data) => {

@@ -25,9 +25,14 @@ function check(name, ok, detail) {
 
 // ---------- arquivos ----------
 
-function book(file, sheets, bookType = "xlsx") {
+// protect: as abas com cadeado (Revisão > Proteger Planilha).
+function book(file, sheets, bookType = "xlsx", protect = []) {
   const wb = XLSX.utils.book_new();
-  for (const [name, aoa] of Object.entries(sheets)) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
+  for (const [name, aoa] of Object.entries(sheets)) {
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    if (protect.includes(name)) ws["!protect"] = { password: "x" };
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  }
   fs.writeFileSync(file, XLSX.write(wb, { bookType, type: "buffer" })); // o pacote da tela não tem acesso ao disco
 }
 
@@ -52,16 +57,18 @@ const BOQ_HEAD = ["Layout Position Number", "SAP POS Number", "SAP Material \nNu
   "Between Frames (BF)", "Belt Type", "Function Angle", "Motor Power (Main Drive)", "Motor Voltage (Main Drive)", "Gear Ratio (Main Drive)",
   "Motor Power (Motor Type 2)", "Control Card\nAbbreviation", "Electrical Interfaces", "Sensor Supplier", "System Type"];
 const conveyor = (pos, mat, qty, len) => ["CC-" + pos, pos, mat, qty, len, 60, 420, "PolyV", null, 0.035, 24, 42, null, "MC", "AI", "Sick", "R24V"];
-function boqFile(name, { date, su }, items) {
-  book(path.join(boqDir, name), { BoQ: [
-    ["#VALUE!", null, null, null, null, "Updated", 46261],
-    ["Offer-Number /\nOpportunity ID", null, "Opportunity ID Revision", null, "Ordernumber:", null, "Customer:", null, null, null, "Incoterm: ↓", "Order Date:", date ?? null],
-    ["Layout-Drawing-Number:", null, null, null, null, null, null, null, null, null, null, "Delivery Date:", null, null, "SU Order No: \nführende SAP-Nr.:", su ?? null],
-    [],
-    BOQ_HEAD,
-    [null, null, null, null, " [mm]", " [mm]", " [mm]", null, " [°]", " [kW]", "[V]", null, "[kW]"],
-    ...items
-  ], Sheet1: [[]] }, "xlsm");
+const boqSheet = ({ date, su, order }, items) => [
+  ["#VALUE!", null, null, null, null, "Updated", 46261],
+  ["Offer-Number /\nOpportunity ID", null, "Opportunity ID Revision", null, "Ordernumber:", order ?? null, "Customer:", null, null, null, "Incoterm: ↓", "Order Date:", date ?? null],
+  ["Layout-Drawing-Number:", null, null, null, null, null, null, null, null, null, null, "Delivery Date:", null, null, "SU Order No: \nführende SAP-Nr.:", su ?? null],
+  [],
+  BOQ_HEAD,
+  [null, null, null, null, " [mm]", " [mm]", " [mm]", null, " [°]", " [kW]", "[V]", null, "[kW]"],
+  ...items
+];
+// Como as listas de hoje: a aba BoQ com cadeado e uma Sheet1 vazia.
+function boqFile(name, top, items) {
+  book(path.join(boqDir, name), { BoQ: boqSheet(top, items), Sheet1: [[]] }, "xlsm", ["BoQ"]);
 }
 function boqFiles() {
   boqFile("Obra_Sales_BoQ_List_R15_REV01.xlsm", { date: "7/2/2026" }, [conveyor(10, "AT-RM8310-E2", 1, 780), conveyor(20, "AT-RM8340-E1", 2, 660)]);
@@ -247,6 +254,23 @@ async function main() {
     await idle();
     check("reabre na aba BoQ, na pasta das listas", (await model(() => [window.cbaModel.kind, window.cbaModel.files.length].join())) === "boq,4");
     check("as duas listas de colunas ficam guardadas", await model(() => window.cbaModel.settings.boqColumns.includes("System Type") && !window.cbaModel.settings.columns.includes("System Type")));
+
+    // 7. Uma lista sem aba protegida, com BoQ_Grouped (como a da maxcam): só ela é lida, com a Order Date de cima
+    // para todas as linhas, e a posição repetida fica numa linha com a quantidade somada.
+    const grouped = boqSheet({ date: 46205, order: 21382726 }, [conveyor(10, "AT-RM8320-E2", 1, 1626), conveyor(120, "AT-RM8811-E3", 13, 484),
+      conveyor(120, "AT-RM8811-E3", 0, 484), conveyor(120, "AT-RM8811-E3", 0, 484)]);
+    const other = boqSheet({ date: 46100 }, [conveyor(10, "OUTRA-ABA", 5, 9999)]);
+    book(path.join(boqDir, "Maxcam_Sales_BoQ_List_R15_REV03.xlsm"),
+      { Sheet2: [[]], "BoQ_Grouped_02072026 145339": grouped, Sheet1: [[]], BoQ: other, "BoQ_Checked_02072026 145008": other }, "xlsm");
+    await page.click("#refresh");
+    await idle();
+    const maxcam = await model(() => window.cbaModel.result.rows.filter((r) => r["Sales Doc."] === 21382726)
+      .map((r) => [r.Item, r.Material, r["Order Quantity"], CBA.serialToText(r["Created On"]), r.c.get("AT_MCP2_MOD_LEN_M")].join(" | ")));
+    check("BoQ_Grouped: só ela, Order Date de cima e a posição 120 somada", JSON.stringify(maxcam) ===
+      JSON.stringify(["10 | AT-RM8320-E2 | 1 | 02/07/2026 | 1626", "120 | AT-RM8811-E3 | 13 | 02/07/2026 | 484"]), maxcam);
+    const read = await page.textContent("#issues-list");
+    check("diz qual aba leu em cada lista", read.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') &&
+      read.includes('Lida a aba "BoQ": a aba protegida (com cadeado).'), read);
 
     check("sem erros na página", errors.length === 0, errors);
   } finally {

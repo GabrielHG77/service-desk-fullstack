@@ -214,3 +214,72 @@ func TestListaDeColunasDeCadaProcesso(t *testing.T) {
 		t.Errorf("config = %+v", c)
 	}
 }
+
+// listaComAbas makes a BoQ list with the given sheets, in order; each sheet gets the header and one item whose material
+// is the sheet's name, so the test sees which one was read. protect lists the sheets with the padlock.
+func listaComAbas(t *testing.T, names []string, protect ...string) string {
+	t.Helper()
+	f := excelize.NewFile()
+	defer f.Close()
+	for i, name := range names {
+		if i == 0 {
+			f.SetSheetName("Sheet1", name)
+		} else {
+			f.NewSheet(name)
+		}
+		if strings.HasPrefix(name, "Sheet") {
+			continue // sem a coluna SAP POS Number
+		}
+		f.SetCellValue(name, "L2", "Order Date:")
+		if strings.Contains(name, "Grouped") {
+			f.SetCellValue(name, "M2", 46205) // 02/07/2026
+		}
+		head := []any{"Layout Position Number", "SAP POS Number", "SAP Material \nNumber", "Qty of Modules"}
+		f.SetSheetRow(name, "A5", &head)
+		row := []any{"A-1", 10, name, 1}
+		f.SetSheetRow(name, "A7", &row)
+	}
+	for _, name := range protect {
+		if err := f.ProtectSheet(name, &excelize.SheetProtectionOptions{Password: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := filepath.Join(t.TempDir(), "lista.xlsm")
+	if err := f.SaveAs(p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestAbaDaListaBoQ(t *testing.T) {
+	for _, c := range []struct {
+		names, protect []string
+		want, reason   string
+	}{
+		{[]string{"BoQ", "Sheet1"}, []string{"BoQ"}, "BoQ", "protegida"},
+		{[]string{"Sheet2", "BoQ_Grouped_02072026 145339", "Sheet1", "BoQ", "BoQ_Checked_02072026 145008"}, nil, "BoQ_Grouped_02072026 145339", "agrupada"},
+		{[]string{"BoQ_Grouped_01072026 090000", "BoQ_Grouped_02072026 080000", "BoQ"}, nil, "BoQ_Grouped_02072026 080000", "agrupada"},
+		{[]string{"BoQ_Grouped_02072026 145339", "BoQ"}, []string{"BoQ"}, "BoQ", "protegida"},
+		{[]string{"Sheet1", "BoQ"}, nil, "BoQ", "BoQ"},
+		{[]string{"Sheet1", "Lista"}, []string{"Sheet1"}, "Lista", ""}, // a protegida sem SAP POS Number não conta
+	} {
+		g, err := readGrid(listaComAbas(t, c.names, c.protect...), "")
+		if err != nil {
+			t.Fatalf("%v: %v", c.names, err)
+		}
+		if g.Sheet != c.want || g.Reason != c.reason || g.Rows[6][2] != c.want {
+			t.Errorf("%v (cadeado em %v): leu %q (%q), material %v; queria %q (%q)", c.names, c.protect, g.Sheet, g.Reason, g.Rows[6][2], c.want, c.reason)
+		}
+		if len(g.Tops) != len(c.names)-1 {
+			t.Errorf("%v: %d abas no Tops", c.names, len(g.Tops))
+		}
+	}
+	// a Order Date das outras abas vai junto, para quando a lida não tem
+	g, _ := readGrid(listaComAbas(t, []string{"BoQ_Grouped_02072026 145339", "BoQ"}, "BoQ"), "")
+	if g.Tops[0].Sheet != "BoQ_Grouped_02072026 145339" || len(g.Tops[0].Rows) < 2 || g.Tops[0].Rows[1][12] != 46205.0 {
+		t.Errorf("Tops = %+v", g.Tops)
+	}
+	if _, err := readGrid(listaComAbas(t, []string{"Sheet1", "Sheet2"}), ""); !isFileProblem(err) || !strings.Contains(err.Error(), `Nenhuma aba tem a coluna "SAP POS Number"`) {
+		t.Errorf("sem lista: %v", err)
+	}
+}

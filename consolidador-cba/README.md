@@ -146,11 +146,18 @@ na planilha fica como está, e o app não escreve mais nela.
 
 ### Listas BoQ
 
-- Lê a aba **BoQ** de cada `.xlsx`/`.xlsm` da pasta. O cabeçalho é a linha que tem **SAP POS Number** (a 5 nas listas
-  de hoje) e as colunas são achadas pelo nome, então uma coluna nova no meio não atrapalha. Entram todas as linhas com
-  SAP POS Number (transportadores, suportes, ferramentas).
-- Do alto da aba, o valor ao lado de cada rótulo: **Created On** é a **Order Date** (coluna M; data do Excel ou texto
-  `7/2/2026`, dia/mês/ano). Sem ela, vale a data de **Updated**, com um aviso. **Sales Doc.** é o **SU Order No**
+- De cada `.xlsx`/`.xlsm` da pasta é lida **uma aba só**, entre as que têm a coluna **SAP POS Number**:
+  1. a aba **protegida** (a do cadeado na guia), se houver;
+  2. senão, a **BoQ_Grouped** (com mais de uma, a mais nova pela data e hora no nome, `BoQ_Grouped_02072026 145339`);
+  3. senão, a aba **BoQ**.
+  As outras (BoQ_Checked, Sheet1…) não entram. Erros e avisos diz qual aba foi lida em cada arquivo.
+- O cabeçalho é a linha que tem **SAP POS Number** e as colunas são achadas pelo nome, então uma coluna nova no meio
+  não atrapalha. Entram todas as linhas com SAP POS Number (transportadores, suportes, ferramentas). Um SAP POS Number
+  em várias linhas (na BoQ_Grouped, o primeiro com a quantidade e os outros com 0) fica numa linha só, com a **Qty of
+  Modules somada**.
+- Do alto da aba, o valor ao lado de cada rótulo. **Created On** é a **Order Date**, a data de todas as linhas da
+  lista (data do Excel ou texto `7/2/2026`, dia/mês/ano). Se a aba lida não tiver, vale a Order Date de outra aba do
+  arquivo; sem nenhuma, a data de **Updated**, com um aviso. **Sales Doc.** é o **SU Order No**
   (ou o **Ordernumber**); vazio, fica em branco, e o item é reconhecido pelo nome da lista sem a revisão
   (`Obra_Sales_BoQ_List_R15_REV03.xlsm` e `..._REV04.xlsm` são a mesma lista) mais o SAP POS Number. **SOrg.** fica em
   branco. **Arquivo Origem** é o nome do arquivo.

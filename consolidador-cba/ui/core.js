@@ -483,10 +483,9 @@ function processBoq(grid, fileName, opt) {
     return exact >= 0 ? exact : head.findIndex((h) => h.startsWith(n + " ") || h.startsWith(n + "("));
   };
   // O valor de um rótulo do alto da aba: a célula à direita dele.
-  const top = (...labels) => {
-    for (let i = 0; i < headAt; i++) {
-      const r = rows[i] || [];
-      for (let j = 0; j < r.length; j++) {
+  const labelIn = (list, labels) => {
+    for (const r of list) {
+      for (let j = 0; j < (r || []).length; j++) {
         const h = boqName(r[j]);
         if (h && labels.some((l) => h === l || h.startsWith(l + " "))) {
           const v = r[j + 1];
@@ -496,12 +495,23 @@ function processBoq(grid, fileName, opt) {
     }
     return null;
   };
+  const top = (...labels) => labelIn(rows.slice(0, headAt), labels);
+  // A aba lida e por quê (o programa escolhe: a protegida, senão a BoQ_Grouped).
+  const WHY = { protegida: "a aba protegida (com cadeado)", agrupada: "a BoQ_Grouped", BoQ: "não há aba protegida nem BoQ_Grouped" };
+  if (grid.reason) msgs.push({ level: "info", text: `Lida a aba "${grid.sheet}": ${WHY[grid.reason] || grid.reason}.` });
   const dateOf = (v) => {
     if (blank(v)) return null;
     const n = toSerial(v, !!grid.date1904);
     return n == null ? null : n;
   };
+  // A Order Date vale para todas as linhas. Sem ela na aba lida, a de outra aba do arquivo (o alto de cada uma).
   let created = dateOf(top("order date"));
+  if (created === null && grid.tops) {
+    for (const t of grid.tops) {
+      created = dateOf(labelIn(t.rows, ["order date"]));
+      if (created !== null) { msgs.push({ level: "info", text: `A Order Date (${serialToText(created)}) veio da aba "${t.sheet}".` }); break; }
+    }
+  }
   if (created === null) {
     const updated = dateOf(top("updated"));
     if (updated !== null) {
@@ -536,26 +546,40 @@ function processBoq(grid, fileName, opt) {
   const rev = boqRev(fileName);
   const out = [];
   const used = new Set();
+  // Um SAP POS Number em várias linhas (na BoQ_Grouped, o primeiro com a quantidade e os outros com 0; na BoQ, uma
+  // linha por posição do layout): fica uma linha só, com a quantidade somada e o resto da primeira que tem.
+  const byItem = new Map();
+  let repeated = 0;
   for (let i = headAt + 1; i < rows.length; i++) {
     const r = rows[i] || [];
     const item = keyNum(r[cItem], dec);
     if (item == null) continue;
-    const g = { "Sales Doc.": doc, "Item": item, "Created On": created, "Arquivo Origem": fileName, "SOrg.": null,
-      "Material": cMat < 0 ? null : textOf(r[cMat], dec), "Order Quantity": cQty < 0 ? null : qtyOf(r[cQty], dec), c: new Map(), rev };
+    const qty = cQty < 0 ? null : qtyOf(r[cQty], dec);
+    const prev = byItem.get(String(item));
+    if (prev) {
+      repeated++;
+      if (typeof qty === "number") prev["Order Quantity"] = (typeof prev["Order Quantity"] === "number" ? prev["Order Quantity"] : 0) + qty;
+      if (prev.Material == null && cMat >= 0) prev.Material = textOf(r[cMat], dec);
+    }
+    const g = prev || { "Sales Doc.": doc, "Item": item, "Created On": created, "Arquivo Origem": fileName, "SOrg.": null,
+      "Material": cMat < 0 ? null : textOf(r[cMat], dec), "Order Quantity": qty, c: new Map(), rev };
     for (const ch of chars) {
-      if (ch.at < 0 || blank(r[ch.at])) continue;
+      if (ch.at < 0 || blank(r[ch.at]) || g.c.has(ch.code)) continue;
       let v = r[ch.at];
       if (ch.mult) { const n = parseNum(v, dec); if (n != null) v = n * ch.mult; }
       g.c.set(ch.code, textOf(v, dec));
       used.add(ch.code);
     }
     for (const o of others) {
-      if (blank(r[o.at])) continue;
+      if (blank(r[o.at]) || g.c.has(o.name)) continue;
       g.c.set(o.name, textOf(r[o.at], dec));
       used.add(o.name);
     }
-    out.push(g);
+    if (!prev) { byItem.set(String(item), g); out.push(g); }
   }
+  // CC_VBAP_KWMENG é a mesma quantidade (Qty of Modules): fica com a soma também.
+  for (const g of out) if (g.c.has("CC_VBAP_KWMENG") && g["Order Quantity"] != null) g.c.set("CC_VBAP_KWMENG", textOf(g["Order Quantity"], dec));
+  if (repeated) msgs.push({ level: "info", text: `${repeated.toLocaleString("pt-BR")} ${repeated === 1 ? "linha repete" : "linhas repetem"} um SAP POS Number de outra linha da aba: cada posição fica numa linha só, com a Qty of Modules somada.` });
   if (!out.length) msgs.push({ level: "warn", text: `Nenhuma linha com "${BOQ_BASE.item}" preenchido.` });
   return { rows: out, chars: [...chars.map((c) => c.code), ...others.map((o) => o.name)].filter((c) => used.has(c)), msgs };
 }

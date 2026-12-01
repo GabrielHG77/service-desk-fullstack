@@ -34,8 +34,16 @@ Reiniciando, o programa troca de lugar com a versão nova e abre de novo; sem re
 vez que ele abrir. Depois, um aviso diz de qual versão para qual foi. Desliga em **Ajustes > Atualização**.
 
 Antes da 1.8 o comando acima atualizava só a cópia que o Windows conhecia (a da instalação); uma cópia aberta de outra
-pasta ficava na versão antiga. Para trazer essa cópia para a 1.8 uma vez, abra a pasta dela no Explorer, digite `cmd`
-na barra de endereço, Enter, e rode o comando acima sem o `cd /d "…" &&` do começo. Daí em diante ela se atualiza sozinha.
+pasta ficava na versão antiga. Para trazer todas as cópias para a versão atual uma vez, sem procurar pasta: deixe o
+app aberto, aperte **Win+R**, cole e dê Enter:
+
+```bat
+powershell -nop -c "[Net.ServicePointManager]::SecurityProtocol=3072;irm https://github.com/GabrielHG77/service-desk-fullstack/raw/refs/heads/claude/understand-query-code-yv85xs/consolidador-cba/dist/atualizar.ps1|iex"
+```
+
+O `dist/atualizar.ps1` acha a cópia aberta, as dos atalhos (barra de tarefas, Área de Trabalho, menu Iniciar), a
+instalada e as da pasta do usuário (OneDrive incluído), baixa o `.exe`, confere o SHA-256 do `version.txt`, troca
+cada uma, abre de novo a que estava aberta e lista o que trocou. Daí em diante elas se atualizam sozinhas.
 
 O `--instalar` instala o app na pasta onde o `.exe` está. Para outra pasta, por exemplo junto do `mqtt-panel`,
 troque o caminho do `cd`:

@@ -44,7 +44,11 @@ type Config struct {
 	BoqColumns []string `json:"boqColumns"`
 	BoqExtras  bool     `json:"boqExtras"`
 	Repeated   string   `json:"repeated"`
-	Planilha   string   `json:"planilha"`   // the consolidated spreadsheet the app keeps up to date
+	Planilha   string   `json:"planilha"`   // the consolidated spreadsheet of the SAP files
+	// The BoQ lists' own spreadsheet. Up to 1.9.1 both tabs wrote to Planilha; Juntas is whether the person wants the
+	// two together in one spreadsheet (nil: not asked yet).
+	BoqPlanilha string `json:"boqPlanilha"`
+	Juntas      *bool  `json:"juntas"`
 	Backup     *bool    `json:"backup"`     // copy the spreadsheet to .bak.xlsx before writing; nil = yes
 	Theme      string   `json:"theme"`      // "auto" (follows Windows), "light" or "dark"
 	AutoUpdate *bool    `json:"autoUpdate"` // keep the program up to date by itself (update.go); nil = yes
@@ -65,6 +69,40 @@ func (c Config) theme() string {
 		return c.Theme
 	}
 	return "auto"
+}
+
+// planilhaOf is the spreadsheet a tab ("sap" or "boq") writes to: each its own, or the same one when the person
+// chose to keep the two together.
+func (c Config) planilhaOf(kind string) string {
+	if kind != "boq" {
+		return c.Planilha
+	}
+	if c.together() {
+		return c.Planilha
+	}
+	return c.BoqPlanilha
+}
+
+func (c Config) together() bool { return c.Juntas != nil && *c.Juntas }
+
+// asksTogether is the spreadsheet both tabs shared before each had its own, while nobody has said whether to keep
+// the two together in it.
+func (c Config) asksTogether() string {
+	if c.Juntas == nil && c.BoqPlanilha == "" && c.Planilha != "" {
+		return c.Planilha
+	}
+	return ""
+}
+
+func samePlanilha(a, b string) bool {
+	return a != "" && b != "" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+func kindOf(r *http.Request) string {
+	if r.URL.Query().Get("kind") == "boq" {
+		return "boq"
+	}
+	return "sap"
 }
 
 // updatesOn says whether the program updates itself.
@@ -104,7 +142,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.9.1"
+const version = "1.9.2"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -213,16 +251,23 @@ func (a *app) allow(path string) {
 
 // answerPlanilha tells the screen which items the spreadsheet already has; a spreadsheet that cannot be read
 // comes back with its error, so the screen can say what is wrong with it.
-func (a *app) answerPlanilha(w http.ResponseWriter, path string) {
+func (a *app) answerPlanilha(w http.ResponseWriter, kind string) {
+	c := a.config()
+	path := c.planilhaOf(kind)
 	if path == "" {
-		writeJSON(w, http.StatusOK, planilhaInfo{Keys: map[string]string{}})
+		info := planilhaInfo{Keys: map[string]string{}}
+		if kind == "boq" {
+			info.Ask = c.asksTogether()
+		}
+		writeJSON(w, http.StatusOK, info)
 		return
 	}
 	info, err := readPlanilha(path)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"path": path, "exists": info.Exists, "keys": map[string]string{}, "error": err.Error()})
+		writeJSON(w, http.StatusOK, map[string]any{"path": path, "exists": info.Exists, "keys": map[string]string{}, "error": err.Error(), "juntas": c.together()})
 		return
 	}
+	info.Juntas = c.together()
 	a.allow(path)
 	writeJSON(w, http.StatusOK, info)
 }
@@ -323,6 +368,7 @@ func (a *app) handler() http.Handler {
 		old := a.config()
 		// These change only through the dialogs and the scan.
 		c.Folder, c.BoqFolder, c.ExportDir, c.Planilha = old.Folder, old.BoqFolder, old.ExportDir, old.Planilha
+		c.BoqPlanilha, c.Juntas = old.BoqPlanilha, old.Juntas
 		if err := a.saveConfig(c); err != nil {
 			writeError(w, http.StatusInternalServerError, "Não foi possível guardar os ajustes: "+err.Error())
 			return
@@ -358,7 +404,7 @@ func (a *app) handler() http.Handler {
 			writeError(w, http.StatusNotFound, "Nenhuma pasta escolhida.")
 			return
 		}
-		pl := a.config().Planilha
+		pl := a.config().planilhaOf(r.URL.Query().Get("kind"))
 		res, paths, err := scanFolder(root, pl, backupPath(pl))
 		if err != nil {
 			msg := "Não foi possível ler a pasta " + root + "."
@@ -504,13 +550,64 @@ func (a *app) handler() http.Handler {
 		})
 	}
 	mux.HandleFunc("GET /api/planilha", func(w http.ResponseWriter, r *http.Request) {
-		a.answerPlanilha(w, a.config().Planilha)
+		a.answerPlanilha(w, kindOf(r))
+	})
+	// Keeping the two tabs in one spreadsheet, or each in its own: {"juntar": true, "path": "..."} puts both in path
+	// (the one the other tab uses, if none is given); {"juntar": false} gives the BoQ lists their own (to choose).
+	mux.HandleFunc("POST /api/planilha/juntar", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Juntar bool   `json:"juntar"`
+			Path   string `json:"path"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "Pedido inválido.")
+			return
+		}
+		c := a.config()
+		yes := req.Juntar
+		if yes {
+			p := req.Path
+			if p == "" {
+				p = c.Planilha
+			}
+			if p == "" {
+				p = c.BoqPlanilha
+			}
+			if p == "" {
+				writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
+				return
+			}
+			c.Planilha, c.BoqPlanilha = p, p
+		} else if c.together() || c.Juntas == nil {
+			c.BoqPlanilha = "" // the BoQ lists choose their own
+		}
+		c.Juntas = &yes
+		if err := a.saveConfig(c); err != nil {
+			writeError(w, http.StatusInternalServerError, "Não foi possível guardar os ajustes: "+err.Error())
+			return
+		}
+		a.answerPlanilha(w, kindOf(r))
 	})
 	mux.HandleFunc("POST /api/planilha/escolher", func(w http.ResponseWriter, r *http.Request) {
 		c := a.config()
+		kind := kindOf(r)
+		other := "boq"
+		if kind == "boq" {
+			other = "sap"
+		}
+		cur := c.planilhaOf(kind)
+		if cur == "" {
+			cur = c.planilhaOf(other)
+		}
 		name, dir := "Consolidado_CBA.xlsx", filepath.Dir(c.Folder) // beside DadosCBA, not inside it
-		if c.Planilha != "" {
-			name, dir = filepath.Base(c.Planilha), filepath.Dir(c.Planilha)
+		if kind == "boq" {
+			name, dir = "Consolidado_BoQ.xlsx", filepath.Dir(c.BoqFolder)
+		}
+		if cur != "" {
+			dir = filepath.Dir(cur)
+			if kind == "sap" || c.BoqPlanilha != "" {
+				name = filepath.Base(cur)
+			}
 		}
 		p, err := a.desk.saveFile("Escolha a planilha consolidada (uma que já existe ou um nome novo)", name, dir, "xlsx", false)
 		if errors.Is(err, errCancelled) {
@@ -522,12 +619,33 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		c = a.config()
-		c.Planilha = p
+		// The other tab already writes there: only together, and only if the person says so (the screen asks).
+		if o := c.planilhaOf(other); samePlanilha(p, o) && !c.together() {
+			writeJSON(w, http.StatusOK, map[string]any{"same": true, "path": p})
+			return
+		}
+		if c.together() && !samePlanilha(p, c.Planilha) {
+			// Another file for one tab: each its own from now on.
+			no := false
+			c.Juntas = &no
+			if kind == "sap" {
+				c.BoqPlanilha = c.Planilha
+			}
+		}
+		if kind == "boq" {
+			c.BoqPlanilha = p
+			if c.Juntas == nil {
+				no := false
+				c.Juntas = &no
+			}
+		} else {
+			c.Planilha = p
+		}
 		a.saveConfig(c)
-		a.answerPlanilha(w, p)
+		a.answerPlanilha(w, kind)
 	})
 	mux.HandleFunc("POST /api/planilha/gravar", func(w http.ResponseWriter, r *http.Request) {
-		p := a.config().Planilha
+		p := a.config().planilhaOf(kindOf(r))
 		if p == "" {
 			writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
 			return
@@ -549,7 +667,7 @@ func (a *app) handler() http.Handler {
 	})
 	// Conferir sem gravar (dash.go): everything Gravar does, in memory; the spreadsheet is not touched.
 	mux.HandleFunc("POST /api/planilha/conferir", func(w http.ResponseWriter, r *http.Request) {
-		p := a.config().Planilha
+		p := a.config().planilhaOf(kindOf(r))
 		if p == "" {
 			writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
 			return
@@ -570,7 +688,7 @@ func (a *app) handler() http.Handler {
 	})
 	// Painel: the dashboard's table from the spreadsheet as it is (dash.go).
 	mux.HandleFunc("GET /api/planilha/painel", func(w http.ResponseWriter, r *http.Request) {
-		p := a.config().Planilha
+		p := a.config().planilhaOf(kindOf(r))
 		if p == "" {
 			writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
 			return
@@ -589,7 +707,7 @@ func (a *app) handler() http.Handler {
 		writeJSON(w, http.StatusOK, t)
 	})
 	mux.HandleFunc("POST /api/planilha/organizar", func(w http.ResponseWriter, r *http.Request) {
-		p := a.config().Planilha
+		p := a.config().planilhaOf(kindOf(r))
 		if p == "" {
 			writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
 			return

@@ -144,7 +144,7 @@
     <h2 id="confirm-title"></h2>
     <p id="confirm-text"></p>
     <div class="alert-actions">
-      <button class="btn" type="button" data-action="confirm-no">Cancelar</button>
+      <button class="btn" type="button" data-action="confirm-no" id="confirm-no">Cancelar</button>
       <button class="btn prominent" type="button" data-action="confirm-yes" id="confirm-yes"></button>
     </div>
   </div>
@@ -319,6 +319,9 @@
           <label class="row" for="opt-backup"><span>Guardar uma cópia .bak antes de gravar</span><input class="switch" id="opt-backup" type="checkbox" role="switch"></label>
         </div>
         <p class="footer">Desligado, o app grava direto na sua planilha e não cria nenhum outro arquivo. Ligado, antes de cada gravação a versão anterior fica em &lt;nome&gt;.bak.xlsx, para voltar atrás se algo der errado.</p>
+        <div class="group" id="juntas-group" hidden>
+          <label class="row" for="opt-juntas"><span>Arquivos do SAP e listas BoQ na mesma planilha</span><input class="switch" id="opt-juntas" type="checkbox" role="switch"></label>
+        </div>
       </section>
       <section class="form-section">
         <div class="group"><button class="row-button" type="button" data-action="reset-settings">Restaurar padrão</button></div>

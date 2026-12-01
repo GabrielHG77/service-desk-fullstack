@@ -16,7 +16,7 @@ import (
 var dashColumns = []string{"Sales Doc.", "Item", "Arquivo Origem", "Created On", "SOrg.", "Material", "Order Quantity", "CC_VBAP_MATNR",
 	"CC_VBAP_KWMENG", "AT_MCP2_BTF_LEN_M", "AT_MCP2_PIT_M", "AT_MCP2_CTR_CRD_TYP", "AT_MCP2_MOT_POW_M", "AT_MCP2_FKT_ANG",
 	"AT_MCP2_GEA_01_RAT", "AT_MCP2_RD_POW_M", "AT_MCP2_RD_VOT", "AT_MCP2_RD_INT_TYP", "AT_MCP2_SEN_SPLR_01",
-	"AT_MCP2_BLT_TYP", "AT_MCP2_MOD_LEN_M"}
+	"AT_MCP2_BLT_TYP", "AT_MCP2_MOD_LEN_M", "Length"}
 
 // dashTable is the data sheet as the dashboard reads it: every row under the header with something in it (Power BI
 // counts an item that is on two rows twice), each value a text, a number or nil, in the order of Cols.

@@ -173,17 +173,19 @@ class NativeBridge {
   open(path) { return this.json("POST", "/api/open", { path }); }
   reveal(path) { return this.json("POST", "/api/reveal", { path }); }
   ping() { return this.call("POST", "/api/ping").catch(() => {}); }
-  planilha() { return this.json("GET", "/api/planilha"); }
-  async choosePlanilha() { const r = await this.json("POST", "/api/planilha/escolher"); return r.cancelled ? null : r; }
-  gravar(body) { return this.json("POST", "/api/planilha/gravar", body); }
+  // Cada aba (kind: sap ou boq) grava na sua planilha, ou as duas na mesma quando a pessoa pediu (juntar).
+  planilha(kind) { return this.json("GET", "/api/planilha?kind=" + kind); }
+  async choosePlanilha(kind) { const r = await this.json("POST", "/api/planilha/escolher?kind=" + kind); return r.cancelled ? null : r; }
+  juntar(juntar, path, kind) { return this.json("POST", "/api/planilha/juntar?kind=" + kind, { juntar, path: path || "" }); }
+  gravar(body, kind) { return this.json("POST", "/api/planilha/gravar?kind=" + kind, body); }
   // O mesmo pedido do Gravar, feito numa cópia na memória: o que mudaria e o painel antes e depois (dash.go).
-  conferir(body) { return this.json("POST", "/api/planilha/conferir", body); }
+  conferir(body, kind) { return this.json("POST", "/api/planilha/conferir?kind=" + kind, body); }
   // A tabela que o Power BI lê, da planilha como está, para o Painel (dash.go).
-  painel() { return this.json("GET", "/api/planilha/painel"); }
+  painel(kind) { return this.json("GET", "/api/planilha/painel?kind=" + kind); }
   // A atualização do próprio app (update.go): o que há, e Reiniciar agora.
   update() { return this.json("GET", "/api/update"); }
   applyUpdate() { return this.json("POST", "/api/update/aplicar"); }
-  organizar(columns, drop, backup) { return this.json("POST", "/api/planilha/organizar", { columns, drop, backup }); }
+  organizar(columns, drop, backup, kind) { return this.json("POST", "/api/planilha/organizar?kind=" + kind, { columns, drop, backup }); }
 }
 
 // Duas fontes com o mesmo formato, como um repositório com uma implementação real e uma de exemplo (a "preview").
@@ -259,7 +261,7 @@ class AppModel {
         extras: !!c.extras,
         // Até a 1.6 as listas BoQ usavam a mesma lista do SAP: ela é o ponto de partida da lista própria delas.
         boqColumns: CBA.cleanColumns(Array.isArray(c.boqColumns) && c.boqColumns.length ? c.boqColumns
-          : Array.isArray(c.columns) && c.columns.length ? c.columns : d.boqColumns),
+          : Array.isArray(c.columns) && c.columns.length ? CBA.withLength(c.columns) : d.boqColumns, "boq"),
         boqExtras: !!c.boqExtras,
         repeated: c.repeated === "all" ? "all" : "first",
         backup: c.backup !== false,
@@ -314,6 +316,13 @@ class AppModel {
     this.search = "";
     this.sort = null;
     this.show = "all";
+    this.planilha = null;
+    this.busy = true;
+    this.progress = "Abrindo a planilha…";
+    await this.loadPlanilha(); // cada aba tem a sua planilha (ou a mesma, se a pessoa juntou)
+    if (kind !== this.kind) return;
+    this.busy = false;
+    this.progress = "";
     const path = this.folders[kind];
     if (path) return this.openFolder(path);
     this.mode = "none";
@@ -543,8 +552,39 @@ class AppModel {
   // ---------- a planilha consolidada (como o ConsolidadoPath.xlsx do Fator de Importação) ----------
 
   async loadPlanilha() {
-    try { this.setPlanilha(await this.native.planilha()); }
-    catch (err) { this.notify(err.message, "error"); }
+    const kind = this.kind;
+    try {
+      const p = await this.native.planilha(kind);
+      if (kind !== this.kind) return;
+      this.setPlanilha(p);
+      if (p && p.ask && !this.askedJuntar) { this.askedJuntar = true; this.askJuntar(p.ask, "sap"); }
+    } catch (err) { this.notify(err.message, "error"); }
+  }
+
+  // As duas abas na mesma planilha só quando a pessoa diz que sim; senão cada uma grava na sua e os dados de uma
+  // não entram na outra. other é a aba que já grava em path.
+  askJuntar(path, other) {
+    const name = baseName(path);
+    this.confirm = {
+      title: "As duas abas estão usando a mesma planilha",
+      text: `${other === "sap" ? "Os arquivos do SAP" : "As listas BoQ"} já gravam em ${name}.\n\nDeseja adicionar os dados das 2 operações juntos nessa planilha?\n\nSe não, cada aba fica com a sua planilha e os dados de uma não entram na outra.`,
+      yes: "Sim, juntar as duas", no: "Não, cada uma com a sua",
+      run: () => this.juntar(true, path),
+      runNo: () => this.juntar(false)
+    };
+  }
+
+  async juntar(yes, path) {
+    try {
+      const kind = this.kind;
+      const p = await this.native.juntar(yes, path, kind);
+      if (kind !== this.kind) return;
+      this.setPlanilha(p);
+      this.notify(yes ? `Os arquivos do SAP e as listas BoQ gravam juntos em ${baseName(p.path || path || "")}.`
+        : `Cada aba grava na sua planilha.${this.planilha ? "" : ` Escolha a planilha ${this.kind === "boq" ? "das listas BoQ" : "dos arquivos do SAP"}.`}`, "ok");
+    } catch (err) {
+      this.notify(err.message, "error");
+    }
   }
 
   setPlanilha(p) {
@@ -552,7 +592,7 @@ class AppModel {
       ? {
           path: p.path, exists: !!p.exists, rows: p.rows || 0, keys: new Map(Object.entries(p.keys || {})), error: p.error || "",
           sheet: p.sheet || "", headerRow: p.headerRow || 0, header: p.header || [], tables: p.tables || [], sheets: p.sheets || [],
-          filled: new Map(Object.entries(p.filled || {})), query: p.query || ""
+          filled: new Map(Object.entries(p.filled || {})), query: p.query || "", juntas: !!p.juntas
         }
       : null;
     if (!this.planilha) this.show = "all";
@@ -560,8 +600,17 @@ class AppModel {
 
   async choosePlanilha() {
     try {
-      const p = await this.native.choosePlanilha();
-      if (p) this.setPlanilha(p);
+      const kind = this.kind;
+      const p = await this.native.choosePlanilha(kind);
+      if (!p || kind !== this.kind) return;
+      if (p.same) {
+        // A outra aba já grava nessa planilha: juntar só se a pessoa quiser.
+        const other = kind === "boq" ? "sap" : "boq";
+        this.askJuntar(p.path, other);
+        this.confirm = { ...this.confirm, runNo: () => this.notify(`Sem juntar, cada aba grava na sua planilha: escolha outra para ${kind === "boq" ? "as listas BoQ" : "os arquivos do SAP"}.`, "info") };
+        return;
+      }
+      this.setPlanilha(p);
     } catch (err) {
       this.notify(err.message, "error");
     }
@@ -696,7 +745,7 @@ class AppModel {
     this.progress = "Organizando a planilha…";
     try {
       const d = this.layoutDiff();
-      const out = await this.native.organizar(d.std, d.drop, this.settings.backup);
+      const out = await this.native.organizar(d.std, d.drop, this.settings.backup, this.kind);
       await this.loadPlanilha();
       const bits = [plural(out.rows, "item", "itens")];
       if (out.renamed) bits.push(plural(out.renamed, "coluna renomeada", "colunas renomeadas"));
@@ -741,7 +790,7 @@ class AppModel {
     const rows = this.toWrite();
     this.conference = { loading: true, view: "after" };
     try {
-      const out = await this.native.conferir(this.request(rows, false));
+      const out = await this.native.conferir(this.request(rows, false), this.kind);
       if (!this.conference) return; // fechou antes de chegar
       this.conference = { ...out, view: "after", rows: rows.length };
     } catch (err) {
@@ -757,7 +806,7 @@ class AppModel {
     const filters = (this.painel && this.painel.filters) || {};
     this.painel = { loading: true, filters, table: this.painel && this.painel.table };
     try {
-      const table = await this.native.painel();
+      const table = await this.native.painel(this.kind);
       if (!this.painel) return; // fechou antes de chegar
       this.painel = { table, filters, at: new Date() };
     } catch (err) {
@@ -868,7 +917,7 @@ class AppModel {
     this.busy = true;
     this.progress = "Gravando na planilha…";
     try {
-      const out = await this.native.gravar(this.request(rows, replace));
+      const out = await this.native.gravar(this.request(rows, replace), this.kind);
       await this.loadPlanilha();
       return out;
     } catch (err) {
@@ -982,10 +1031,10 @@ function FolderCard(model) {
 function PlanilhaCard(model) {
   const el = $("planilha-card");
   const sheetIcon = () => icon("table", "sheet");
-  model.observe(["planilha", "result", "settings"], () => {
+  model.observe(["planilha", "result", "settings", "kind"], () => {
     const pl = model.planilha;
     if (!pl) {
-      el.innerHTML = `${icon("table", "tint-gray")}<strong>Nenhuma planilha</strong><span class="path">Escolha onde gravar o consolidado. Cada atualização acrescenta só os itens novos.</span>
+      el.innerHTML = `${icon("table", "tint-gray")}<strong>Nenhuma planilha</strong><span class="path">Escolha onde gravar ${model.kind === "boq" ? "as listas BoQ" : "os arquivos do SAP"}. Cada atualização acrescenta só os itens novos.</span>
         <button class="link" type="button" data-action="choose-planilha">Escolher planilha…</button>`;
       return;
     }
@@ -1007,7 +1056,8 @@ function PlanilhaCard(model) {
     const query = pl.query
       ? `<span class="status warn" title="Quando o app gravar ou organizar, a tabela é desligada da consulta (pede confirmação antes).">${icon("warn", "tint-orange")}A tabela ${esc(pl.query)} vem de uma consulta do Power Query</span>`
       : "";
-    el.innerHTML = `${sheetIcon()}<strong title="${esc(pl.path)}">${esc(name)}</strong><span class="path" title="${esc(pl.path)}">${esc(parent)}</span>${status}${query}${organize}
+    const together = pl.juntas ? `<span class="status together">Junto com ${model.kind === "boq" ? "os arquivos do SAP" : "as listas BoQ"}</span>` : "";
+    el.innerHTML = `${sheetIcon()}<strong title="${esc(pl.path)}">${esc(name)}</strong><span class="path" title="${esc(pl.path)}">${esc(parent)}</span>${status}${together}${query}${organize}
       <button class="link" type="button" data-action="choose-planilha">Trocar planilha…</button>`;
   });
 }
@@ -1362,6 +1412,20 @@ function SettingsSheet(model) {
   sheetInput.addEventListener("change", () => model.updateSettings({ sheet: sheetInput.value.trim() || "Data" }));
   const picker = ColumnPicker(model, columns, extras);
   $("opt-backup").addEventListener("change", (ev) => model.updateSettings({ backup: ev.target.checked }));
+  model.observe(["planilha", "kind"], () => {
+    const pl = model.planilha;
+    $("juntas-group").hidden = !(pl && pl.juntas);
+    $("opt-juntas").checked = !!(pl && pl.juntas);
+  });
+  $("opt-juntas").addEventListener("change", (ev) => {
+    if (ev.target.checked) return;
+    ev.target.checked = true; // só muda depois de confirmar
+    model.settingsOpen = false;
+    model.confirm = {
+      title: "Separar as duas abas?", text: `Daqui para a frente as listas BoQ gravam na planilha delas e os arquivos do SAP continuam em ${baseName(model.planilha.path)}. O que já está gravado não muda.`,
+      yes: "Separar", run: () => model.juntar(false)
+    };
+  });
   $("opt-autoupdate").addEventListener("change", (ev) => model.updateSettings({ autoUpdate: ev.target.checked }));
   $("opt-theme").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-theme-choice]");
@@ -1386,7 +1450,7 @@ function ColumnPicker(model, textarea, extras) {
   let kind = "sap", query = "";
   const keys = () => (kind === "boq" ? ["boqColumns", "boqExtras"] : ["columns", "extras"]);
   const current = () => CBA.columnsOf(model.settings, kind).columns;
-  const save = (cols) => model.updateSettings({ [keys()[0]]: CBA.cleanColumns(cols) });
+  const save = (cols) => model.updateSettings({ [keys()[0]]: CBA.cleanColumns(cols, kind) });
   const arrow = (d) => `<svg viewBox="0 0 20 20" aria-hidden="true">${d === "up" ? ICON.up : ICON.down}</svg>`;
   const hintOf = (c, seen) => {
     if (kind === "boq" && CBA.BOQ_SOURCES[c]) return { text: "← " + CBA.BOQ_SOURCES[c] };
@@ -1541,7 +1605,7 @@ function Board(model, grid, pane, opts) {
     let h = `<div class="viz-head"><div><h2>Visualizações</h2><p>${esc(e.title)} · ${esc(typeName)}</p></div>` +
       `<button class="btn icon small" type="button" data-pane="close" aria-label="Fechar o painel Visualizações" title="Fechar (Esc)"><svg class="sym" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button></div>`;
     if (vis.measure) {
-      h += `<div class="viz-section"><p>Total Length soma a coluna calculada lenght do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000. É uma medida: não tem coluna nem tipo de gráfico para escolher.</p></div>`;
+      h += `<div class="viz-section"><p>Total Length soma a coluna calculada lenght do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000. Nas linhas das listas BoQ, a coluna Length (a soma da coluna Module Length (ML) da lista) ÷ 1000. É uma medida: não tem coluna nem tipo de gráfico para escolher.</p></div>`;
       pane.innerHTML = h;
       return;
     }
@@ -1732,6 +1796,7 @@ function ConfirmAlert(model) {
     $("confirm-title").textContent = c.title;
     $("confirm-text").textContent = c.text;
     $("confirm-yes").textContent = c.yes;
+    $("confirm-no").textContent = c.no || "Cancelar";
     $("confirm-yes").focus();
   });
   back.addEventListener("click", (ev) => { if (ev.target === back) model.confirm = null; });
@@ -1785,7 +1850,7 @@ function mount(model) {
     "ask-regravar": () => model.askRegravar(),
     "ask-organizar": () => model.askOrganizar(),
     "confirm-yes": () => { const c = model.confirm; model.confirm = null; if (c) c.run(); },
-    "confirm-no": () => { model.confirm = null; },
+    "confirm-no": () => { const c = model.confirm; model.confirm = null; if (c && c.runNo) c.runNo(); },
     conferir: () => model.conferir(),
     "apply-update": () => model.applyUpdate(),
     "close-conferencia": () => { model.conference = null; },

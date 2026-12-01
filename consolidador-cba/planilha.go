@@ -44,6 +44,10 @@ type planilhaInfo struct {
 	Keys      map[string]string `json:"keys"`   // itemKey -> Arquivo Origem
 	Filled    map[string]string `json:"filled"` // itemKey -> the columns with something, in hex: bit i = Header[i]
 	Query     string            `json:"query"`  // the Excel table on the data sheet that a Power Query query fills, if any
+	// The SAP files and the BoQ lists each have their own spreadsheet; Juntas says this one holds both (the person
+	// said so). Ask is the spreadsheet both used before 1.9.2, when nobody has answered yet whether to keep them together.
+	Juntas bool   `json:"juntas,omitempty"`
+	Ask    string `json:"ask,omitempty"`
 }
 
 type gravarReq struct {

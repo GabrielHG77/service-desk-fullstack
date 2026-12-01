@@ -6,7 +6,8 @@ cada característica (`Internal char no.`) em uma coluna e junta tudo em uma tab
 uma linha por item de ordem de venda.
 
 Lê também as **listas BoQ** (`Sales BoQ List .xlsm`), que já vêm organizadas, um item por linha: aba **Listas BoQ**
-na barra lateral. Os dois tipos gravam na mesma planilha, sem item duplicado, e cada um tem a sua lista de colunas.
+na barra lateral. Cada tipo tem a sua planilha e a sua lista de colunas; os dois só gravam na mesma planilha se você
+pedir (veja "Uma planilha para cada aba" abaixo).
 
 Mesmo formato do `mqtt-panel` e do `FatorImportacao`: um executável só, baixado de `dist/`,
 sem instalador e sem privilégio de administrador.
@@ -70,7 +71,7 @@ Para desinstalar: **Configurações > Aplicativos instalados > Consolidador CBA 
    Uma cópia avulsa em Excel ou CSV fica no menu **⋯**.
 
 Na faixa preta de cima, **Arquivos do SAP | Listas BoQ** troca o tipo de arquivo. Cada um tem a sua pasta,
-que o app lembra; a planilha é a mesma (veja "Listas BoQ" abaixo). Na mesma faixa ficam o **Painel** (os gráficos do
+que o app lembra, e a sua planilha (veja "Uma planilha para cada aba" abaixo). Na mesma faixa ficam o **Painel** (os gráficos do
 Power BI com a planilha de hoje), a versão e os Ajustes.
 
 Atalhos: F5 atualiza, Ctrl+S grava na planilha, Ctrl+F busca, Ctrl+E exporta uma cópia, Ctrl+, abre os Ajustes.
@@ -128,7 +129,8 @@ da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
 - Ao lado, **o que muda** em cada gráfico, categoria por categoria (passar o mouse destaca o gráfico; clicar leva até ele).
 - **Gravar** grava de verdade, como o botão amarelo.
 - Como no Power BI, o painel conta todas as linhas da aba, então um item em duas linhas conta duas vezes. O Total
-  Length é a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000.
+  Length é a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas linhas das listas
+  BoQ, a coluna Length delas (a soma da Module Length (ML)) ÷ 1000.
 - Ficaram de fora só as partes que não aparecem ou não funcionam no `.pbix`: as três segmentações estão escondidas
   atrás dos gráficos, e alguns filtros apontam para tabelas que não existem mais no modelo (CBA, Sales Orders). O
   "Power Drum Moto" é uma pizza branca sem rótulo também no Power BI: o valor aparece passando o mouse.
@@ -171,8 +173,23 @@ para a tabela, a planilha e as cópias quando a leitura é daquele tipo. Ajustes
 - Para organizar a planilha, a ordem do app é a lista do SAP e depois o que só a das listas BoQ tem, seja qual for a
   aba aberta.
 
-A coluna **Length** que a 1.5 e a 1.6 gravavam saiu: o comprimento é feito à mão na planilha. A coluna que já estiver
-na planilha fica como está, e o app não escreve mais nela.
+Nas listas BoQ a coluna **Length** é a soma da coluna **Module Length (ML)** da lista (a coluna I), posição por
+posição: quando um SAP POS Number aparece em várias linhas, os ML delas somam. Ela fica sempre na lista das listas BoQ,
+logo depois de AT_MCP2_MOD_LEN_M, no mesmo número da lista (mm). Nos arquivos do SAP não há Length: o comprimento é
+feito à mão na planilha.
+
+### Uma planilha para cada aba
+
+Os arquivos do SAP e as listas BoQ gravam cada um na sua planilha, e o que é feito numa aba (Gravar, Regravar,
+Conferir, Painel) é só daquela aba: os dados de uma não entram na outra sem você pedir.
+
+Se você escolher para uma aba a planilha que a outra já usa, o app pergunta: **Deseja adicionar os dados das 2
+operações juntos nessa planilha?** Sim: as duas gravam juntas, sem item duplicado (o SAP vale mais que a lista BoQ). Não:
+nada muda, e você escolhe outra planilha. Juntas, **Ajustes > Gravação na planilha** mostra a chave **Arquivos do SAP
+e listas BoQ na mesma planilha**, que separa de novo.
+
+Até a 1.9.1 as duas abas usavam uma planilha só. Na primeira vez que a aba Listas BoQ abre na 1.9.2, o app faz a mesma
+pergunta sobre essa planilha.
 
 ### Sem itens duplicados
 

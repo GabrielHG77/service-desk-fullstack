@@ -197,6 +197,7 @@ b { font-weight: 600; }
 .folder-card .link { grid-column: 2; justify-self: start; margin-top: 4px; }
 .folder-card .status { grid-column: 2; font-size: 12px; color: var(--ink-2); }
 .folder-card .status.err { color: var(--red); }
+.folder-card .status.together { color: var(--ink); font-weight: 600; }
 .folder-card .status.warn { color: var(--orange); display: flex; gap: 4px; align-items: center; font-weight: 600; }
 .folder-card .status.warn .sym { width: 13px; height: 13px; grid-row: auto; margin: 0; color: var(--orange); }
 

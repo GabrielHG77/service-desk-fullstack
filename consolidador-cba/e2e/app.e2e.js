@@ -162,7 +162,7 @@ async function main() {
     const sapList = await model(() => window.cbaModel.settings.columns);
     check("a lista do SAP não ganhou System Type", !sapList.includes("System Type") && await page.isChecked('#col-list input[data-col="AT_MCP2_MOD_LEN_M"]'), sapList);
     await page.click('[data-action="close-settings"]');
-    check("System Type na tabela das listas, sem Length", (await page.textContent("#grid thead")).includes("System Type") && !(await page.textContent("#grid thead")).includes("Length"));
+    check("System Type e Length na tabela das listas", (await page.textContent("#grid thead")).includes("System Type") && (await page.textContent("#grid thead")).includes("Length"));
 
     fs.writeFileSync(path.join(out, ".planilha"), planilha);
     await page.click("#primary"); // Escolher planilha…
@@ -171,7 +171,8 @@ async function main() {
     let t = await gravar();
     check("gravou 4 itens", t.includes("4 itens novos gravados"), t);
     let pl = readPlanilha();
-    check("planilha com System Type, sem Length e sem duplicados", pl.head.includes("System Type") && !pl.head.includes("Length") && pl.rows.length === 4 && new Set(pl.keys).size === 4, [pl.head, pl.keys]);
+    check("planilha com System Type, Length e sem duplicados", pl.head.includes("System Type") && pl.head.includes("Length") && pl.rows.length === 4 && new Set(pl.keys).size === 4, [pl.head, pl.keys]);
+    check("Length das listas = soma da coluna Module Length (ML)", pl.by["boq:Obra_Sales_BoQ_List_R15|10"].Length === "900" && pl.by["900|10"].Length === "780", [pl.by["boq:Obra_Sales_BoQ_List_R15|10"], pl.by["900|10"]]);
     const obra = pl.by["boq:Obra_Sales_BoQ_List_R15|10"];
     check("obra: data da Order Date da REV02, comprimento da REV02", obra && obra["Created On"] === "06/08/2026" && obra.AT_MCP2_MOD_LEN_M === "900" && obra["System Type"] === "R24V" && obra.AT_MCP2_RD_POW_M === "35", obra);
     check("obra, item 20: data em texto 7/2/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]["Created On"] === "07/02/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]);
@@ -182,6 +183,24 @@ async function main() {
     await idle();
     check("aba SAP sem pasta ainda", await page.isVisible("#empty"));
     await openFolder(sapDir);
+    // Cada aba tem a sua planilha: o SAP ainda não tem, e os itens das listas não aparecem como já gravados.
+    check("a aba SAP não usa a planilha das listas sem pedir", (await primary()).trim() === "Escolher planilha…" && !(await model(() => window.cbaModel.planilha)), await primary());
+    const askSame = async () => {
+      fs.writeFileSync(path.join(out, ".planilha"), planilha);
+      await page.click("#primary");
+      await page.waitForSelector("#confirm:not([hidden])");
+      return page.textContent("#confirm");
+    };
+    let ask = await askSame();
+    check("a mesma planilha das listas: pergunta se junta as 2 operações", ask.includes("As duas abas estão usando a mesma planilha") &&
+      ask.includes("Deseja adicionar os dados das 2 operações juntos") && ask.includes("Não, cada uma com a sua"), ask);
+    await page.click("#confirm-no");
+    check("sem juntar, o SAP continua sem planilha", !(await model(() => window.cbaModel.planilha)) && (await toast()).includes("cada aba grava na sua planilha"));
+    ask = await askSame();
+    await page.click("#confirm-yes");
+    await page.waitForFunction(() => window.cbaModel.planilha && window.cbaModel.planilha.juntas);
+    check("juntas: a planilha diz que guarda as duas abas", (await page.textContent("#planilha-card")).includes("Junto com as listas BoQ"));
+    await idle();
     check("botão: 3 novos e 1 a atualizar", (await primary()).trim() === "Gravar 3 novos e atualizar 1", await primary());
 
     // Conferir sem gravar: o painel do Power BI hoje e depois, e a planilha não muda.
@@ -248,7 +267,7 @@ async function main() {
     const psub = await page.textContent("#painel-sub");
     check("Painel diz de onde vêm os números", psub.includes("Consolidado_CBA.xlsx") && psub.includes("7 linhas"), psub);
     const kpis = await page.textContent("#painel-kpis");
-    check("Painel: módulos dos 18 materiais AT", kpis.includes("Módulos (18 materiais AT)4") && kpis.includes("Total Length (m)4,9"), kpis);
+    check("Painel: módulos dos 18 materiais AT", kpis.includes("Módulos (18 materiais AT)4") && kpis.includes("Total Length (m)4,3"), kpis);
     await page.selectOption("#f-file", "BR10_06.xlsx");
     await page.waitForFunction(() => document.querySelector("#painel-sub").textContent.includes("3 linhas de 7"));
     check("filtro por arquivo", true);
@@ -291,7 +310,7 @@ async function main() {
     await toast();
     const copy = fs.readdirSync(out).find((f) => f.startsWith("Consolidado_CBA_2"));
     const copyHead = copy ? XLSX.utils.sheet_to_json(XLSX.read(fs.readFileSync(path.join(out, copy))).Sheets.Consolidado, { header: 1 })[0] : [];
-    check("cópia em Excel com as colunas das listas", copyHead.includes("System Type") && !copyHead.includes("Length"), copyHead);
+    check("cópia em Excel com as colunas das listas", copyHead.includes("System Type") && copyHead.includes("Length"), copyHead);
     await page.screenshot({ path: path.join(tmp, "boq.png") });
     await page.reload();
     await idle();
@@ -340,6 +359,26 @@ async function main() {
     check("Reiniciar agora pede a troca", applied);
     await page.unroute("**/api/update");
     await page.unroute("**/api/update/aplicar");
+
+    // 9. Quem já usava uma planilha só para as duas abas (até a 1.9.1): a aba das listas pergunta se junta.
+    await page.goto("about:blank");
+    const cfg9 = JSON.parse(fs.readFileSync(path.join(tmp, "config.json"), "utf8"));
+    delete cfg9.juntas;
+    cfg9.boqPlanilha = "";
+    cfg9.kind = "boq";
+    const cfg9Path = path.join(tmp, "config-antiga.json");
+    fs.writeFileSync(cfg9Path, JSON.stringify(cfg9));
+    const old = spawn(exe, ["-addr", "127.0.0.1:0", "-config", cfg9Path, "-out", out], { stdio: ["ignore", "pipe", "inherit"] });
+    const oldUrl = await new Promise((resolve) => old.stdout.once("data", (d) => resolve(String(d).trim().split("\n")[0])));
+    await page.goto(oldUrl);
+    await page.waitForSelector("#confirm:not([hidden])");
+    check("planilha de antes: pergunta se junta as 2 operações", (await page.textContent("#confirm")).includes("Os arquivos do SAP já gravam em Consolidado_CBA.xlsx"));
+    await page.click("#confirm-no");
+    await page.waitForFunction(() => window.cbaModel.toast && window.cbaModel.toast.text.includes("Cada aba grava na sua planilha"));
+    const cfgNo = JSON.parse(fs.readFileSync(cfg9Path, "utf8"));
+    old.kill();
+    check("não: as listas ficam sem planilha até escolher uma", cfgNo.juntas === false && !cfgNo.boqPlanilha && cfgNo.planilha === planilha &&
+      (await page.textContent("#planilha-card")).includes("Nenhuma planilha"), cfgNo);
 
     check("sem erros na página", errors.length === 0, errors);
   } finally {

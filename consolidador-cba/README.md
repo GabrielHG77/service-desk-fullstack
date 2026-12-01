@@ -35,15 +35,15 @@ vez que ele abrir. Depois, um aviso diz de qual versão para qual foi. Desliga e
 
 Antes da 1.8 o comando acima atualizava só a cópia que o Windows conhecia (a da instalação); uma cópia aberta de outra
 pasta ficava na versão antiga. Para trazer todas as cópias para a versão atual uma vez, sem procurar pasta: deixe o
-app aberto, aperte **Win+R**, cole e dê Enter:
+app aberto, abra o **cmd** (Win+R, `cmd`, Enter), cole e dê Enter:
 
 ```bat
-powershell -nop -c "[Net.ServicePointManager]::SecurityProtocol=3072;irm https://github.com/GabrielHG77/service-desk-fullstack/raw/refs/heads/claude/understand-query-code-yv85xs/consolidador-cba/dist/atualizar.ps1|iex"
+cd /d "%TEMP%" & del /f /q ConsolidadorCBA.novo.exe cba-copias.txt >nul 2>&1 & curl -fL -o ConsolidadorCBA.novo.exe https://github.com/GabrielHG77/service-desk-fullstack/raw/refs/heads/claude/understand-query-code-yv85xs/consolidador-cba/dist/ConsolidadorCBA.exe && ((for /f "tokens=2 delims==" %a in ('wmic process where "name='ConsolidadorCBA.exe'" get ExecutablePath /value 2^>nul') do @for /f "delims=" %b in ("%a") do @echo %b) >> cba-copias.txt & (dir /s /b /a-d "%USERPROFILE%\ConsolidadorCBA*.exe" 2>nul | findstr /v /i /c:"antigo.exe" /c:"novo.exe" /c:"atualizacao.exe") >> cba-copias.txt & taskkill /f /im ConsolidadorCBA* >nul 2>&1 & ping -n 3 127.0.0.1 >nul & echo. & (for /f "usebackq delims=" %i in ("cba-copias.txt") do @(copy /y ConsolidadorCBA.novo.exe "%i" >nul 2>&1 || (del /f /q "%~dpiConsolidadorCBA.antigo.exe" >nul 2>&1 & ren "%i" ConsolidadorCBA.antigo.exe >nul 2>&1 & copy /y ConsolidadorCBA.novo.exe "%i" >nul 2>&1)) && echo Atualizado: %i || echo NAO atualizou: %i) & (findstr . cba-copias.txt >nul || echo Nenhuma copia encontrada.) & echo. & echo Pronto. Abra o Consolidador de novo: no pe da barra lateral deve aparecer 1.8.0.)
 ```
 
-O `dist/atualizar.ps1` acha a cópia aberta, as dos atalhos (barra de tarefas, Área de Trabalho, menu Iniciar), a
-instalada e as da pasta do usuário (OneDrive incluído), baixa o `.exe`, confere o SHA-256 do `version.txt`, troca
-cada uma, abre de novo a que estava aberta e lista o que trocou. Daí em diante elas se atualizam sozinhas.
+O comando baixa o `.exe` para a pasta temporária, anota a cópia que está aberta (pelo `wmic`, onde existir) e as da
+pasta do usuário (OneDrive e a instalada incluídas), fecha o app, troca cada uma e lista o que trocou. Só cmd e curl:
+em computador da empresa o PowerShell costuma estar bloqueado. Daí em diante elas se atualizam sozinhas.
 
 O `--instalar` instala o app na pasta onde o `.exe` está. Para outra pasta, por exemplo junto do `mqtt-panel`,
 troque o caminho do `cd`:

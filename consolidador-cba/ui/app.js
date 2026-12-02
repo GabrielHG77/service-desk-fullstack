@@ -1655,8 +1655,14 @@ const boards = {};
 function ConferenciaView(model) {
   const view = $("conferencia"), side = $("dash-changes");
   let deltas = new Map();
+  // Só as linhas da aba aberta: numa planilha com as duas juntas, os gráficos do SAP e os das listas não se misturam.
+  let mine = null;
+  const tables = (c) => {
+    if (!mine || mine.c !== c) mine = { c, before: CBA_DASH.ofKind(c.before, model.kind), after: CBA_DASH.ofKind(c.after, model.kind) };
+    return mine;
+  };
   const board = boards.conf = Board(model, $("dash-page"), $("dash-pane"), {
-    table: () => { const c = model.conference; return c && !c.loading ? (c.view === "after" ? c.after : c.before) : null; },
+    table: () => { const c = model.conference; return c && !c.loading ? tables(c)[c.view === "after" ? "after" : "before"] : null; },
     badge: (id) => deltas.get(id) || ""
   });
   let lastFocus = null;
@@ -1684,15 +1690,16 @@ function ConferenciaView(model) {
     const what = [r.added && `<b>${plural(r.added, "item novo", "itens novos")}</b>`, r.completed && `<b>${fmtInt(r.completed)} a completar</b>`,
       r.updated && `<b>${fmtInt(r.updated)} a atualizar</b>`].filter(Boolean).join(", ");
     $("dash-sub").innerHTML = `Nada foi gravado. Gravar faria: ${what || "nada (a planilha já está em dia)"}${c.after.sheet ? ` na aba ${esc(c.after.sheet)}` : ""}. A planilha e a cópia .bak não foram tocadas.`;
-    const changes = CBA_DASH.compare(c.before, c.after, model.settings.visuals || {}).filter((g) => g.changes.length);
+    const t = tables(c);
+    const changes = CBA_DASH.compare(t.before, t.after, model.settings.visuals || {}).filter((g) => g.changes.length);
     deltas = new Map(changes.map((g) => [g.id, signed(g.after - g.before, g.measure)]));
-    const tb = CBA_DASH.totals(c.before), ta = CBA_DASH.totals(c.after);
+    const tb = CBA_DASH.totals(t.before), ta = CBA_DASH.totals(t.after);
     const card = (label, b, a, measure, hot) => {
       const d = a - b;
       return `<div class="card total${hot && d ? " hot" : ""}"><div class="label">${label}</div><div class="values"><span class="was">${num(b, measure)}</span>${ARROW}` +
         `<span class="now">${num(a, measure)}</span><span class="delta${d < 0 ? " down" : d ? "" : " same"}">${d ? signed(d, measure) : "igual"}</span></div></div>`;
     };
-    $("dash-totals").innerHTML = card("Linhas na planilha", tb.rows, ta.rows, null, true) + card("Order Quantity (todas as linhas)", tb.qty, ta.qty) +
+    $("dash-totals").innerHTML = card(model.kind === "boq" ? "Linhas das listas BoQ na planilha" : "Linhas do SAP na planilha", tb.rows, ta.rows, null, true) + card("Order Quantity (todas as linhas)", tb.qty, ta.qty) +
       card("Total Length (m)", tb.length, ta.length, "lenght") + card("Itens completados", 0, r.completed || 0) +
       card("Itens atualizados (SAP por cima da lista BoQ)", 0, r.updated || 0);
     board.drawAll();
@@ -1742,8 +1749,9 @@ function PainelView(model) {
       return;
     }
     if (!p.table) return;
-    if (p.table !== table) {
-      table = p.table;
+    if (!table || p.table !== table.src) {
+      table = CBA_DASH.ofKind(p.table, model.kind); // só as linhas da aba aberta
+      table.src = p.table;
       options = { months: CBA_DASH.valuesOf(table, "Created On"), files: CBA_DASH.valuesOf(table, "Arquivo Origem"), sorgs: CBA_DASH.valuesOf(table, "SOrg.") };
     }
     $("f-month").innerHTML = opt("", options.months.length > 1 ? `Todos (${CBA_DASH.monthLabel(options.months[0])} – ${CBA_DASH.monthLabel(options.months[options.months.length - 1])})` : "Todos", f.month || "") +

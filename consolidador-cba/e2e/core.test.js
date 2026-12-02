@@ -234,6 +234,16 @@ test("painel: outra coluna e outro tipo no visual, como no painel Visualizaçõe
   for (const [type] of DASH.TYPES) assert.ok(DASH.visual(t, vis("cards"), { col: "Arquivo Origem", type }).svg.includes("jul.xlsx"), type);
 });
 
+test("painel: cada aba só com as linhas dela; nas listas BoQ o Total Length é a soma da coluna Length", () => {
+  const t = { cols: ["Arquivo Origem", "Order Quantity", "AT_MCP2_MOD_LEN_M", "CC_VBAP_KWMENG", "Length"],
+    rows: [["BR10 01.01.2026-31.01.2026.xlsx", 2, "1000", 2, 7.5], ["Obra Sales BoQ List R15_REV03.xlsm", 1, "780", 1, 0.78],
+      ["Obra Sales BoQ List R15_REV03.xlsm", 3, "1110", 3, 1.11]] };
+  const len = (k) => Math.round(DASH.totals(DASH.ofKind(t, k)).length * 1000) / 1000;
+  assert.strictEqual(DASH.ofKind(t, "boq").rows.length, 2);
+  assert.strictEqual(len("boq"), 1.89, "soma da coluna Length das listas, sem o SAP");
+  assert.strictEqual(len("sap"), 2, "SAP: MOD_LEN × KWMENG ÷ 1000, sem as listas");
+});
+
 test("painel: filtros de período, arquivo e SOrg., e o intervalo de datas", () => {
   const t = { cols: ["Order Quantity", "Created On", "Arquivo Origem", "SOrg."],
     rows: [[2, 46200, "jun.xlsx", "BR10"], [3, "05/07/2026", "jul.xlsx", "BR10"], [1, 46201, "jun.xlsx", "BR20"]] };

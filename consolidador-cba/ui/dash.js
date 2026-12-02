@@ -236,6 +236,14 @@ function compare(before, after, picks = {}) {
   return out;
 }
 
+// Só as linhas de uma aba do app: as das listas BoQ (Arquivo Origem de uma Sales BoQ List) ou as do SAP (as outras).
+// Numa planilha com as duas juntas, os gráficos de cada aba não se misturam.
+function ofKind(table, kind) {
+  const i = table.cols.indexOf("Arquivo Origem");
+  const boq = (r) => i >= 0 && /boq/i.test(String(r[i] ?? ""));
+  return { ...table, rows: table.rows.filter((r) => (kind === "boq" ? boq(r) : !boq(r))) };
+}
+
 // Os valores de uma coluna (para os filtros do Painel), e as linhas que passam nos filtros escolhidos:
 // f = { month: "aaaa-mm" | "", file: "", sorg: "" }.
 function valuesOf(table, col) {
@@ -525,7 +533,7 @@ function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
 }
 
 const api = { VISUALS, FIELDS, TYPES, TITLE_H, theme, modelValue, effective, filterText, aggregate, compare, totals, kpis,
-  valuesOf, filterTable, dateRange, monthLabel, visual, fmtInt };
+  valuesOf, filterTable, ofKind, dateRange, monthLabel, visual, fmtInt };
 root.CBA_DASH = api;
 if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

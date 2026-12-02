@@ -181,7 +181,9 @@ feito à mão na planilha.
 ### Uma planilha para cada aba
 
 Os arquivos do SAP e as listas BoQ gravam cada um na sua planilha, e o que é feito numa aba (Gravar, Regravar,
-Conferir, Painel) é só daquela aba: os dados de uma não entram na outra sem você pedir.
+Conferir, Painel) é só daquela aba: os dados de uma não entram na outra sem você pedir. Mesmo com as duas juntas na mesma
+planilha, os gráficos do Conferir e do Painel de cada aba usam só as linhas dela (Arquivo Origem de uma Sales BoQ List
+nas listas, as outras no SAP): o Total Length das listas é a soma da coluna Length delas.
 
 Se você escolher para uma aba a planilha que a outra já usa, o app pergunta: **Deseja adicionar os dados das 2
 operações juntos nessa planilha?** Sim: as duas gravam juntas, sem item duplicado (o SAP vale mais que a lista BoQ). Não:

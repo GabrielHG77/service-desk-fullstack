@@ -130,7 +130,7 @@ da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
 - **Gravar** grava de verdade, como o botão amarelo.
 - Como no Power BI, o painel conta todas as linhas da aba, então um item em duas linhas conta duas vezes. O Total
   Length é a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas linhas das listas
-  BoQ, a coluna Length delas (a soma da Module Length (ML)) ÷ 1000.
+  BoQ, a coluna Length delas (a soma da Module Length (ML), já em metros).
 - Ficaram de fora só as partes que não aparecem ou não funcionam no `.pbix`: as três segmentações estão escondidas
   atrás dos gráficos, e alguns filtros apontam para tabelas que não existem mais no modelo (CBA, Sales Orders). O
   "Power Drum Moto" é uma pizza branca sem rótulo também no Power BI: o valor aparece passando o mouse.
@@ -175,7 +175,7 @@ para a tabela, a planilha e as cópias quando a leitura é daquele tipo. Ajustes
 
 Nas listas BoQ a coluna **Length** é a soma da coluna **Module Length (ML)** da lista (a coluna I), posição por
 posição: quando um SAP POS Number aparece em várias linhas, os ML delas somam. Ela fica sempre na lista das listas BoQ,
-logo depois de AT_MCP2_MOD_LEN_M, no mesmo número da lista (mm). Nos arquivos do SAP não há Length: o comprimento é
+logo depois de AT_MCP2_MOD_LEN_M, em **metros** (a lista dá o ML em mm; o app divide por 1000). Nos arquivos do SAP não há Length: o comprimento é
 feito à mão na planilha.
 
 ### Uma planilha para cada aba

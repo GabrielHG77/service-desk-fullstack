@@ -172,7 +172,7 @@ async function main() {
     check("gravou 4 itens", t.includes("4 itens novos gravados"), t);
     let pl = readPlanilha();
     check("planilha com System Type, Length e sem duplicados", pl.head.includes("System Type") && pl.head.includes("Length") && pl.rows.length === 4 && new Set(pl.keys).size === 4, [pl.head, pl.keys]);
-    check("Length das listas = soma da coluna Module Length (ML)", pl.by["boq:Obra_Sales_BoQ_List_R15|10"].Length === "900" && pl.by["900|10"].Length === "780", [pl.by["boq:Obra_Sales_BoQ_List_R15|10"], pl.by["900|10"]]);
+    check("Length das listas = soma da coluna Module Length (ML)", pl.by["boq:Obra_Sales_BoQ_List_R15|10"].Length === "0.9" && pl.by["900|10"].Length === "0.78", [pl.by["boq:Obra_Sales_BoQ_List_R15|10"], pl.by["900|10"]]);
     const obra = pl.by["boq:Obra_Sales_BoQ_List_R15|10"];
     check("obra: data da Order Date da REV02, comprimento da REV02", obra && obra["Created On"] === "06/08/2026" && obra.AT_MCP2_MOD_LEN_M === "900" && obra["System Type"] === "R24V" && obra.AT_MCP2_RD_POW_M === "35", obra);
     check("obra, item 20: data em texto 7/2/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]["Created On"] === "07/02/2026", pl.by["boq:Obra_Sales_BoQ_List_R15|20"]);

@@ -129,7 +129,7 @@ test("cada processo com a sua lista de colunas; nas listas BoQ, qualquer coluna 
   const set = { ...s, columns: ["Sales Doc.", "Item", "AT_MCP2_PIT_M"], boqColumns: ["Item", "System Type", "AT_MCP2_MOD_LEN_M", "Conveyor Speed (v)"] };
   const res = CBA.combine([p], set, "boq");
   assert.deepStrictEqual(res.cols, ["Item", "System Type", "AT_MCP2_MOD_LEN_M", "Length", "Conveyor Speed (v)"], "Length sempre nas listas BoQ, depois do Module Length");
-  assert.deepStrictEqual(show(res, res.cols), ["10 | R24V | 780 | 780 | 0,45"]);
+  assert.deepStrictEqual(show(res, res.cols), ["10 | R24V | 780 | 0,78 | 0,45"]);
   // as colunas que já viram colunas do SAP não aparecem de novo com o nome da lista; nome repetido vale o primeiro
   assert.ok(res.chars.includes("NA") && !res.chars.includes("Module Length (ML)") && !res.chars.includes("SAP POS Number"), res.chars.join());
   assert.ok(res.extras.includes("AT_MCP2_PIT_M") && res.extras.includes("NA"));
@@ -156,8 +156,8 @@ test("lista BoQ: posição repetida vira uma linha com a quantidade somada; Orde
   const texts = p.msgs.map((m) => m.text).join(" / ");
   assert.ok(texts.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') && texts.includes('A Order Date (02/07/2026) veio da aba "BoQ".') &&
     texts.includes("2 linhas repetem um SAP POS Number"), texts);
-  // Length: a soma da coluna Module Length (ML), com as linhas repetidas da posição (484 + vazio; 500 + 500)
-  assert.deepStrictEqual(p.rows.map((r) => r.c.get("Length")), [484, 1000]);
+  // Length em metros: a soma da coluna Module Length (ML) ÷ 1000, com as linhas repetidas da posição (484 + vazio; 500 + 500)
+  assert.deepStrictEqual(p.rows.map((r) => r.c.get("Length")), [0.484, 1]);
   assert.ok(p.chars.includes("Length"));
 });
 

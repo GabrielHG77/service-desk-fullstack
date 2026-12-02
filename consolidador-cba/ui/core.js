@@ -12,8 +12,8 @@ const DEFAULT_COLUMNS = [
 ];
 const BASE_COLS = ["Sales Doc.", "Item", "Created On", "Arquivo Origem", "SOrg.", "Material", "Order Quantity"];
 const NUM_COLS = new Set(["Sales Doc.", "Item", "Order Quantity", "Length"]);
-// Length só nas listas BoQ: a soma da coluna Module Length (ML) da lista, posição por posição (as linhas repetidas
-// de um SAP POS Number somam também). Nos arquivos do SAP a conta é feita à mão na planilha.
+// Length só nas listas BoQ, em metros: a soma da coluna Module Length (ML) da lista (mm) ÷ 1000, posição por posição
+// (as linhas repetidas de um SAP POS Number somam também). Nos arquivos do SAP a conta é feita à mão na planilha.
 const LENGTH = "Length";
 // As colunas da aba Data que a consolidação lê. sheet.go tem a mesma lista (sourceColumns) e só manda essas.
 const SRC = {
@@ -589,8 +589,8 @@ function processBoq(grid, fileName, opt) {
     if (ml != null) g.len = (g.len || 0) + ml;
     if (!prev) { byItem.set(String(item), g); out.push(g); }
   }
-  // Length: a soma da coluna Module Length (ML) de cada posição, como número.
-  for (const g of out) if (g.len != null) { g.c.set(LENGTH, Number(g.len.toPrecision(15))); used.add(LENGTH); }
+  // Length em metros: a soma da coluna Module Length (ML) de cada posição (a lista dá em mm) ÷ 1000.
+  for (const g of out) if (g.len != null) { g.c.set(LENGTH, Number((g.len / 1000).toPrecision(15))); used.add(LENGTH); }
   // CC_VBAP_KWMENG é a mesma quantidade (Qty of Modules): fica com a soma também.
   for (const g of out) if (g.c.has("CC_VBAP_KWMENG") && g["Order Quantity"] != null) g.c.set("CC_VBAP_KWMENG", textOf(g["Order Quantity"], dec));
   if (repeated) msgs.push({ level: "info", text: `${repeated.toLocaleString("pt-BR")} ${repeated === 1 ? "linha repete" : "linhas repetem"} um SAP POS Number de outra linha da aba: cada posição fica numa linha só, com a Qty of Modules somada.` });

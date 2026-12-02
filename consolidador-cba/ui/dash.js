@@ -156,16 +156,16 @@ function filterText(vis) {
 
 // Soma de Order Quantity por categoria do visual, com os filtros dele, da maior para a menor (como no .pbix).
 // O visual de Length soma a coluna calculada do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas linhas das
-// listas BoQ, a coluna Length (a soma da Module Length (ML) da lista) ÷ 1000.
+// listas BoQ, a coluna Length (em metros: a soma da Module Length (ML) da lista ÷ 1000).
 function aggregate(table, vis, pick) {
   const at = new Map(table.cols.map((c, i) => [c, i]));
   const get = (r, c) => (at.has(c) ? r[at.get(c)] : null);
   if (vis.measure === "lenght") {
     let sum = null;
     for (const r of table.rows) {
-      // Linha de uma lista BoQ: a coluna Length do app, a soma da coluna Module Length (ML) da lista (mm).
+      // Linha de uma lista BoQ: a coluna Length do app, em metros (a soma da coluna Module Length (ML) da lista ÷ 1000).
       const boqLen = /boq/i.test(String(get(r, "Arquivo Origem") ?? "")) ? ptNum(get(r, "Length")) : null;
-      if (boqLen != null) { sum = (sum || 0) + boqLen / 1000; continue; }
+      if (boqLen != null) { sum = (sum || 0) + boqLen; continue; }
       const len = ptNum(modelValue("AT_MCP2_MOD_LEN_M", get(r, "AT_MCP2_MOD_LEN_M")));
       const q = modelValue("CC_VBAP_KWMENG", get(r, "CC_VBAP_KWMENG"));
       if (len == null || q == null) continue;

@@ -162,3 +162,30 @@ func TestExcluirListaBoQ(t *testing.T) {
 		t.Errorf("a coluna Module Length ficou: %v", rows[1])
 	}
 }
+
+func TestExcluirVariasDeUmaVez(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "BR10_07.xlsx")
+	head := []any{"Sales Doc.", "Item", "Material", "Internal char no.", "Characteristic Value", "Val from"}
+	writeBook(t, src, map[string][][]any{"Data": {head,
+		{1, 10, "M1", "AT_MCP2_PIT_M", nil, 60}, {1, 10, "M1", "AT_MCP2_BTF_LEN_M", nil, 420},
+		{1, 20, "M2", "AT_MCP2_PIT_M", nil, 90}, {2, 10, "M3", "AT_MCP2_PIT_M", nil, 72}, {3, 10, "M4", "AT_MCP2_PIT_M", nil, 60},
+	}})
+	copies := filepath.Join(dir, "copias")
+	req := excluirReq{Kind: "sap", Sheet: "Data", Copies: copies, Ops: []excluirOp{
+		{What: "column", Column: "AT_MCP2_BTF_LEN_M", Files: []string{src}},
+		{What: "row", Items: []excluirItem{{File: src, Doc: 2, Item: 10}, {File: src, Doc: 3, Item: 10}}},
+		{What: "cell", Column: "AT_MCP2_PIT_M", Items: []excluirItem{{File: src, Doc: 1, Item: 20}}},
+	}}
+	out, err := excluir(req)
+	if err != nil || len(out.Files) != 1 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	rows := readBook(t, src, "Data")
+	if len(rows) != 2 || rows[1][3] != "AT_MCP2_PIT_M" || cell(rows[1], 1) != "10" {
+		t.Errorf("sobrou: %v", rows)
+	}
+	if entries, _ := os.ReadDir(copies); len(entries) != 1 {
+		t.Errorf("uma cópia por arquivo: %v", entries)
+	}
+}

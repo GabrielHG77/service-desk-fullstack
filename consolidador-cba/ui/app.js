@@ -589,49 +589,62 @@ class AppModel {
   itemLabel(r) {
     return r["Sales Doc."] != null && r["Sales Doc."] !== "" ? `${r["Sales Doc."]}/${r.Item}` : `${CBA.boqList(r["Arquivo Origem"]) || r["Arquivo Origem"]} · POS ${r.Item}`;
   }
-  // Pergunta antes: diz o que sai, de quais arquivos, e onde fica a cópia de antes.
-  askExcluir(what, rows, col) {
+  // Pergunta antes: diz o que sai, de quais arquivos, e onde fica a cópia de antes. ops: [{ what, rows, col }]; várias
+  // vão juntas (as células, linhas ou colunas selecionadas), com uma cópia de cada arquivo.
+  askExcluir(what, rows, col) { this.askExcluirOps([{ what, rows, col }]); }
+  askExcluirOps(ops) {
     const res = this.result;
     if (!res || this.mode !== "folder") return;
     const byRel = new Map(this.files.map((f) => [f.rel, f]));
     const filesOf = (r) => [...(res.keyFiles.get(rowKey(r)) || [r.file])];
-    let rels;
-    if (what === "column") {
-      const marked = this.isAll() ? this.selectable() : this.selection;
-      rels = marked.filter((rel) => (res.fileCols.get(rel) || new Set()).has(col));
-    } else rels = [...new Set(rows.flatMap(filesOf))];
-    rels = rels.filter((rel) => byRel.has(rel));
-    if (!rels.length) { this.notify("Nenhum arquivo da pasta tem isso para excluir.", "info"); return; }
+    const marked = this.isAll() ? this.selectable() : this.selection;
+    for (const op of ops) {
+      op.rels = (op.what === "column" ? marked.filter((rel) => (res.fileCols.get(rel) || new Set()).has(op.col))
+        : [...new Set(op.rows.flatMap(filesOf))]).filter((rel) => byRel.has(rel));
+    }
+    ops = ops.filter((op) => op.rels.length);
+    if (!ops.length) { this.notify("Nenhum arquivo da pasta tem isso para excluir.", "info"); return; }
+    const rels = [...new Set(ops.flatMap((op) => op.rels))];
     const names = rels.map((rel) => byRel.get(rel).name);
     const list = names.length > 4 ? `${names.slice(0, 4).join(", ")} e mais ${fmtInt(names.length - 4)}` : names.join(", ");
     const pl = this.planilha && !this.planilha.error && this.planilha.exists ? this.planilha : null;
-    const one = rows && rows.length === 1 ? rows[0] : null;
-    const title = what === "cell" ? `Excluir o valor de ${col} do item ${this.itemLabel(one)}?`
-      : what === "column" ? `Excluir a coluna ${col}?`
-      : one ? `Excluir o item ${this.itemLabel(one)}?` : `Excluir as ${fmtInt(rows.length)} linhas que a tabela mostra?`;
-    const where = this.kind === "boq"
-      ? (what === "row" ? "as linhas da posição (SAP POS Number) saem da aba da lista" : what === "cell" ? "a célula fica em branco na aba da lista" : "a coluna sai da aba da lista")
-      : (what === "row" ? "todas as linhas do item saem da aba Data" : what === "cell" ? "a linha da característica do item sai da aba Data (ou a célula fica em branco, se for uma coluna da aba)" : "a característica sai de todos os itens da aba Data");
-    const text = `Muda ${names.length === 1 ? "o arquivo" : `${fmtInt(names.length)} arquivos`}: ${list} (${where}).` +
-      (pl ? `\n\nNa planilha ${baseName(pl.path)}: ${what === "row" ? "a linha do item sai" : what === "cell" ? "a célula fica em branco" : "a coluna sai"}.` : "") +
-      (what === "column" ? `\n\nA coluna também sai da lista de colunas ${this.kind === "boq" ? "das listas BoQ" : "do SAP"} (Ajustes).` : "") +
+    const cells = ops.filter((o) => o.what === "cell"), rowsOps = ops.filter((o) => o.what === "row"), colOps = ops.filter((o) => o.what === "column");
+    const nCells = cells.reduce((n, o) => n + o.rows.length, 0), nRows = rowsOps.reduce((n, o) => n + o.rows.length, 0);
+    const colNames = colOps.map((o) => o.col);
+    let title;
+    if (ops.length === 1 && nCells === 1) title = `Excluir o valor de ${cells[0].col} do item ${this.itemLabel(cells[0].rows[0])}?`;
+    else if (ops.length === 1 && nRows === 1) title = `Excluir o item ${this.itemLabel(rowsOps[0].rows[0])}?`;
+    else if (colOps.length === ops.length) title = colNames.length === 1 ? `Excluir a coluna ${colNames[0]}?` : `Excluir as ${fmtInt(colNames.length)} colunas ${colNames.join(", ")}?`;
+    else title = "Excluir " + [nCells && plural(nCells, "valor de célula", "valores de células"), nRows && plural(nRows, "linha", "linhas"),
+      colNames.length && plural(colNames.length, "coluna", "colunas")].filter(Boolean).join(", ") + "?";
+    const boq = this.kind === "boq";
+    const what = [
+      nRows && (boq ? "as linhas da posição (SAP POS Number) saem da aba da lista" : "todas as linhas do item saem da aba Data"),
+      nCells && (boq ? "as células ficam em branco na aba da lista" : "as linhas das características dos itens saem da aba Data (ou a célula fica em branco, se for uma coluna da aba)"),
+      colNames.length && (boq ? "as colunas saem da aba da lista" : "as características saem de todos os itens da aba Data")
+    ].filter(Boolean).join("; ");
+    const inPl = [nRows && "as linhas dos itens saem", nCells && "as células ficam em branco", colNames.length && "as colunas saem"].filter(Boolean).join(", ");
+    const text = `Muda ${names.length === 1 ? "o arquivo" : `${fmtInt(names.length)} arquivos`}: ${list} (${what}).` +
+      (pl ? `\n\nNa planilha ${baseName(pl.path)}: ${inPl}.` : "") +
+      (colNames.length ? `\n\n${colNames.length === 1 ? "A coluna também sai" : "As colunas também saem"} da lista de colunas ${boq ? "das listas BoQ" : "do SAP"} (Ajustes).` : "") +
       `\n\nAntes, uma cópia de cada arquivo fica na pasta copias, junto dos ajustes do app (%APPDATA%\\ConsolidadorCBA\\copias).`;
-    this.confirm = { title, text, yes: "Excluir", run: () => this.excluir(what, rows, col, rels) };
+    this.confirm = { title, text, yes: "Excluir", run: () => this.excluirOps(ops) };
   }
-  async excluir(what, rows, col, rels) {
+  async excluirOps(ops) {
     const byRel = new Map(this.files.map((f) => [f.rel, f]));
     const res = this.result;
-    const items = [];
-    if (what !== "column") for (const r of rows) {
-      for (const rel of res.keyFiles.get(rowKey(r)) || [r.file]) {
-        const f = byRel.get(rel);
-        if (f) items.push({ file: f.id, doc: r["Sales Doc."] ?? null, item: r.Item, key: rowKey(r) });
+    const body = { sheet: this.settings.sheet, backup: this.settings.backup, ops: ops.map((op) => {
+      const items = [];
+      if (op.what !== "column") for (const r of op.rows) {
+        for (const rel of res.keyFiles.get(rowKey(r)) || [r.file]) {
+          const f = byRel.get(rel);
+          if (f) items.push({ file: f.id, doc: r["Sales Doc."] ?? null, item: r.Item, key: rowKey(r) });
+        }
       }
-    }
-    const body = {
-      what, column: col || "", source: this.kind === "boq" ? CBA.BOQ_SOURCES[col] || col || "" : col || "", sheet: this.settings.sheet,
-      items, files: what === "column" ? rels.map((rel) => byRel.get(rel).id) : [], backup: this.settings.backup
-    };
+      const col = op.col || "";
+      return { what: op.what, column: col, source: this.kind === "boq" ? CBA.BOQ_SOURCES[col] || col : col, items,
+        files: op.what === "column" ? op.rels.map((rel) => byRel.get(rel).id) : [] };
+    }) };
     this.busy = true;
     this.progress = "Excluindo…";
     let out;
@@ -645,14 +658,15 @@ class AppModel {
     }
     this.busy = false;
     this.progress = "";
-    if (what === "column") {
+    const gone = ops.filter((o) => o.what === "column").map((o) => o.col);
+    if (gone.length) {
       const key = this.kind === "boq" ? "boqColumns" : "columns";
-      const cols = CBA.columnsOf(this.settings, this.kind).columns.filter((c) => c !== col);
+      const cols = CBA.columnsOf(this.settings, this.kind).columns.filter((c) => !gone.includes(c));
       this.settings = { ...this.settings, [key]: cols };
       this.native.saveConfig(this.settings).catch(() => {});
     }
     await this.refresh(); // os arquivos mudaram: só eles são lidos de novo
-    const parts = [out.files.length ? `de ${out.files.join(", ")}` : "", out.planilha ? "da planilha" : ""].filter(Boolean).join(" e ");
+    const parts = [out.files.length ? `de ${out.files.length > 3 ? plural(out.files.length, "arquivo", "arquivos") : out.files.join(", ")}` : "", out.planilha ? "da planilha" : ""].filter(Boolean).join(" e ");
     this.notify(`Excluído ${parts || "(nada mudou nos arquivos)"}.${out.copies ? ` A cópia de antes está em ${out.copies}.` : ""}`, "ok");
   }
 
@@ -1071,6 +1085,8 @@ class AppModel {
     const sets = active.map(([c, vals]) => [c, new Set(vals)]);
     return rows.filter((r) => sets.every(([c, set]) => set.has(CBA.displayValue(r, c, dec))));
   }
+  // A tabela está filtrada (Filtrar ou a busca): o Excluir oferece as linhas que ela mostra.
+  isFiltered() { return Object.keys(this.colFilters).some((c) => this.result && this.result.cols.includes(c)) || !!this.search.trim(); }
   setColFilter(col, values) {
     const next = { ...this.colFilters };
     if (values) next[col] = values; else delete next[col];
@@ -1323,14 +1339,14 @@ function Toolbar(model) {
 
 // Botão direito na tabela: excluir o valor da célula, a linha (o item) ou a coluna, nos arquivos de origem e na
 // planilha; com a tabela filtrada, também todas as linhas que ela mostra. No cabeçalho, a coluna.
-function ContextMenu(model, table) {
+function ContextMenu(model, lazy) {
+  const table = lazy.table;
   const menu = $("ctx-menu");
-  let marked = null;
-  const close = () => { menu.hidden = true; if (marked) marked.classList.remove("ctx"); marked = null; };
+  const close = () => { menu.hidden = true; };
   const open = (ev, items) => {
     ev.preventDefault();
     menu.innerHTML = items.map((it) => it.note ? `<div class="note">${esc(it.note)}</div>`
-      : it.sep ? "<hr>" : `<button type="button" role="menuitem" class="danger" data-i="${it.i}"${it.off ? ` disabled title="${esc(it.off)}"` : ""}>${esc(it.label)}</button>`).join("");
+      : it.sep ? "<hr>" : `<button type="button" role="menuitem" class="${it.plain ? "" : "danger"}" data-i="${it.i}"${it.off ? ` disabled title="${esc(it.off)}"` : ""}>${esc(it.label)}</button>`).join("");
     menu.hidden = false;
     const w = menu.offsetWidth, h = menu.offsetHeight;
     menu.style.left = Math.min(ev.clientX, window.innerWidth - w - 8) + "px";
@@ -1342,21 +1358,38 @@ function ContextMenu(model, table) {
   table.tBodies[0].addEventListener("contextmenu", (ev) => {
     const tr = ev.target.closest("tr[data-i]"), td = ev.target.closest("td[data-c]");
     if (!tr || !td || !model.result) return;
-    const r = table.rows_[+tr.dataset.i], col = model.result.cols[+td.dataset.c];
-    if (!r || !col) return;
+    const i = +tr.dataset.i, c = +td.dataset.c;
+    if (!lazy.isSelected(i, c)) lazy.selectCell(i, c, {}); // fora da seleção: seleciona a célula clicada
+    const sel = lazy.selected();
+    if (!sel.cells.length) return;
     close();
-    marked = td;
-    td.classList.add("ctx");
-    const stop = blocked(), cellOff = stop || model.canExclude(col) || (CBA.displayValue(r, col, model.settings.decimal) === "" ? "A célula já está em branco." : "");
+    const stop = blocked();
+    const items = [];
+    if (sel.cells.length === 1) {
+      const { r, col } = sel.cells[0];
+      const cellOff = stop || model.canExclude(col) || (CBA.displayValue(r, col, model.settings.decimal) === "" ? "A célula já está em branco." : "");
+      items.push({ note: `${model.itemLabel(r)} · ${col}` },
+        { i: 1, label: "Excluir o valor desta célula", off: cellOff, run: () => model.askExcluir("cell", [r], col) },
+        { i: 2, label: `Excluir a linha (item ${model.itemLabel(r)})`, off: stop, run: () => model.askExcluir("row", [r]) },
+        { i: 3, label: `Excluir a coluna ${col}`, off: stop || model.canExclude(col), run: () => model.askExcluir("column", null, col) });
+    } else {
+      // As células que dá para excluir: com valor e fora das colunas que dizem o item.
+      const ok = sel.cells.filter(({ r, col }) => !model.canExclude(col) && CBA.displayValue(r, col, model.settings.decimal) !== "");
+      const byCol = new Map();
+      for (const { r, col } of ok) { if (!byCol.has(col)) byCol.set(col, []); byCol.get(col).push(r); }
+      const cols = sel.cols.filter((col) => !model.canExclude(col));
+      items.push({ note: `${plural(sel.cells.length, "célula selecionada", "células selecionadas")} · ${plural(sel.rows.length, "linha", "linhas")} · ${plural(sel.cols.length, "coluna", "colunas")}` },
+        { i: 1, label: `Excluir os valores de ${plural(ok.length, "célula", "células")}`, off: stop || (ok.length ? "" : "Nenhuma célula selecionada com valor que dê para excluir."),
+          run: () => model.askExcluirOps([...byCol].map(([col, rows]) => ({ what: "cell", col, rows }))) },
+        { i: 2, label: sel.rows.length === 1 ? "Excluir a linha selecionada" : `Excluir as ${fmtInt(sel.rows.length)} linhas selecionadas`, off: stop,
+          run: () => model.askExcluirOps([{ what: "row", rows: sel.rows }]) },
+        { i: 3, label: cols.length === 1 ? `Excluir a coluna ${cols[0]}` : `Excluir as ${fmtInt(cols.length)} colunas selecionadas`,
+          off: stop || (cols.length ? "" : "Essas colunas dizem de qual item é a linha."),
+          run: () => model.askExcluirOps(cols.map((col) => ({ what: "column", col }))) });
+    }
     const shown = model.visibleRows();
-    const filtered = shown.length < (model.isAll() ? model.result.rows.length : model.result.rows.filter((x) => model.picks(x.file)).length);
-    const items = [
-      { note: `${model.itemLabel(r)} · ${col}` },
-      { i: 1, label: "Excluir o valor desta célula", off: cellOff, run: () => model.askExcluir("cell", [r], col) },
-      { i: 2, label: `Excluir a linha (item ${model.itemLabel(r)})`, off: stop, run: () => model.askExcluir("row", [r]) },
-      { i: 3, label: `Excluir a coluna ${col}`, off: stop || model.canExclude(col), run: () => model.askExcluir("column", null, col) }
-    ];
-    if (filtered && shown.length > 1) items.push({ sep: true }, { i: 4, label: `Excluir as ${fmtInt(shown.length)} linhas que a tabela mostra`, off: stop, run: () => model.askExcluir("row", shown.slice()) });
+    if (model.isFiltered() && shown.length) items.push({ sep: true }, { i: 4, label: `Excluir as ${fmtInt(shown.length)} linhas filtradas`, off: stop, run: () => model.askExcluir("row", shown.slice()) });
+    items.push({ sep: true }, { i: 5, plain: true, label: "Copiar (Ctrl+C)", run: () => lazy.copySelection() });
     open(ev, items);
   });
   table.tHead.addEventListener("contextmenu", (ev) => {
@@ -1484,6 +1517,42 @@ class LazyTable {
       const b = ev.target.closest("[data-col]");
       if (b) model.toggleSort(b.dataset.col);
     });
+    // Seleção, como no Excel: clique, arrastar, Shift+clique (até a célula), Ctrl+clique (soma ou tira).
+    this.sel = new Set();   // "i|c": linha (na ordem da tabela) e coluna
+    this.anchor = null;
+    let dragging = false;
+    const at = (ev) => { const td = ev.target.closest("td[data-c]"), tr = td && td.parentElement; return td && tr.dataset.i ? [+tr.dataset.i, +td.dataset.c] : null; };
+    this.table.tBodies[0].addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) return;
+      const p = at(ev);
+      if (!p) return;
+      ev.preventDefault();
+      this.selectCell(p[0], p[1], { shift: ev.shiftKey, ctrl: ev.ctrlKey || ev.metaKey });
+      dragging = !ev.ctrlKey && !ev.metaKey;
+      this.scroll.focus({ preventScroll: true });
+    });
+    this.table.tBodies[0].addEventListener("mouseover", (ev) => {
+      if (!dragging || !(ev.buttons & 1)) { dragging = false; return; }
+      const p = at(ev);
+      if (p) this.selectCell(p[0], p[1], { shift: true });
+    });
+    window.addEventListener("mouseup", () => { dragging = false; });
+    this.scroll.tabIndex = 0;
+    this.scroll.addEventListener("keydown", (ev) => {
+      if (!this.sel.size) return;
+      if (ev.key === "Escape") { this.clearSelection(); }
+      else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "c") { ev.preventDefault(); this.copySelection(); }
+      else if (ev.key === "Delete") {
+        ev.preventDefault();
+        const byCol = new Map();
+        for (const { r, col } of this.selected().cells) {
+          if (model.canExclude(col) || CBA.displayValue(r, col, model.settings.decimal) === "") continue;
+          if (!byCol.has(col)) byCol.set(col, []);
+          byCol.get(col).push(r);
+        }
+        if (byCol.size && model.mode === "folder" && !model.busy) model.askExcluirOps([...byCol].map(([col, rows]) => ({ what: "cell", col, rows })));
+      }
+    });
     model.observe(["result", "selection", "search", "sort", "show", "planilha", "colFilters"], () => this.update());
   }
 
@@ -1514,7 +1583,59 @@ class LazyTable {
     }
     this.range = [-1, -1];
     this.cols = [-1, -1];
+    this.sel = new Set(); // a ordem das linhas mudou: a seleção recomeça
+    this.anchor = null;
     this.paint();
+  }
+
+  // ---------- seleção ----------
+  isSelected(i, c) { return this.sel.has(i + "|" + c); }
+  selectCell(i, c, { shift, ctrl }) {
+    if (shift && this.anchor) {
+      const [i0, c0] = this.anchor;
+      if (!ctrl) this.sel = new Set();
+      for (let a = Math.min(i0, i); a <= Math.max(i0, i); a++) for (let b = Math.min(c0, c); b <= Math.max(c0, c); b++) this.sel.add(a + "|" + b);
+    } else if (ctrl) {
+      const k = i + "|" + c;
+      if (this.sel.has(k)) this.sel.delete(k); else this.sel.add(k);
+      this.anchor = [i, c];
+    } else {
+      this.sel = new Set([i + "|" + c]);
+      this.anchor = [i, c];
+    }
+    this.markSelection();
+  }
+  clearSelection() { this.sel = new Set(); this.anchor = null; this.markSelection(); }
+  markSelection() {
+    for (const td of this.table.tBodies[0].querySelectorAll("td[data-c]")) {
+      td.classList.toggle("sel", this.sel.has(td.parentElement.dataset.i + "|" + td.dataset.c));
+    }
+  }
+  // As células selecionadas, na ordem da tabela, e as linhas e colunas que elas tocam.
+  selected() {
+    const cols = this.res ? this.res.cols : [];
+    const cells = [...this.sel].map((k) => k.split("|").map(Number)).filter(([i, c]) => this.rows[i] && cols[c])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([i, c]) => ({ i, c, r: this.rows[i], col: cols[c] }));
+    const rows = [...new Set(cells.map((x) => x.r))];
+    const colIdx = [...new Set(cells.map((x) => x.c))].sort((a, b) => a - b);
+    return { cells, rows, cols: colIdx.map((c) => cols[c]) };
+  }
+  // Ctrl+C: as células selecionadas como texto separado por tabulação, para colar no Excel.
+  copySelection() {
+    const { cells } = this.selected();
+    if (!cells.length) return;
+    const dec = this.model.settings.decimal;
+    const rowsI = [...new Set(cells.map((x) => x.i))], colsI = [...new Set(cells.map((x) => x.c))].sort((a, b) => a - b);
+    const tsv = rowsI.map((i) => colsI.map((c) => (this.sel.has(i + "|" + c) ? CBA.displayValue(this.rows[i], this.res.cols[c], dec) : "")).join("\t")).join("\r\n");
+    const done = () => this.model.notify(`${plural(cells.length, "célula copiada", "células copiadas")}. Cole no Excel com Ctrl+V.`, "ok");
+    navigator.clipboard.writeText(tsv).then(done, () => {
+      const ta = document.createElement("textarea");
+      ta.value = tsv;
+      document.body.appendChild(ta);
+      ta.select();
+      if (document.execCommand("copy")) done();
+      ta.remove();
+    });
   }
 
   measure(res) {
@@ -1593,7 +1714,8 @@ class LazyTable {
       h += `<tr data-i="${i}"${cls ? ` class="${cls}"` : ""}${pend.has(r) ? ' title="Novo: ainda não está na planilha"' : ""}>` + lead + shown.map((c, k) => {
         const t = CBA.displayValue(r, c, dec);
         const n = CBA.NUM_COLS.has(c);
-        return `<td data-c="${c0 + k}"${n ? ' class="n"' : ""}${t.length > 36 ? ` title="${esc(t)}"` : ""}>${esc(t)}</td>`;
+        const cls = [n ? "n" : "", this.sel.has(i + "|" + (c0 + k)) ? "sel" : ""].join(" ").trim();
+        return `<td data-c="${c0 + k}"${cls ? ` class="${cls}"` : ""}${t.length > 36 ? ` title="${esc(t)}"` : ""}>${esc(t)}</td>`;
       }).join("") + tail + "</tr>";
     }
     if (end < n) h += spacer(n - end);
@@ -1759,6 +1881,18 @@ function TableBar(model) {
     if (b) model.show = b.dataset.show;
   });
   ColumnFilter(model);
+}
+
+// Com Filtrar ou a busca ativos: Excluir as N linhas filtradas, ao lado do Filtrar.
+function FilteredDelete(model) {
+  const b = $("filtered-delete");
+  model.observe(["result", "selection", "search", "show", "colFilters", "planilha", "mode", "busy"], () => {
+    const n = model.result && model.isFiltered() ? model.visibleRows().length : 0;
+    b.hidden = !n || model.mode !== "folder";
+    b.textContent = `Excluir as ${fmtInt(n)} linhas filtradas…`;
+    b.disabled = model.busy;
+  });
+  b.addEventListener("click", () => model.askExcluir("row", model.visibleRows().slice()));
 }
 
 // Filtrar, como o filtro do Excel: escolhe a coluna, busca entre os valores dela e marca os que ficam na tabela.
@@ -2155,7 +2289,8 @@ function mount(model) {
   Stats(model);
   Issues(model);
   const lazy = new LazyTable(model);
-  ContextMenu(model, lazy.table);
+  ContextMenu(model, lazy);
+  FilteredDelete(model);
   SettingsSheet(model);
   PlanilhaCard(model);
   TableBar(model);

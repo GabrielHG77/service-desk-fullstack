@@ -142,7 +142,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.11.0"
+const version = "1.12.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -706,6 +706,15 @@ func (a *app) handler() http.Handler {
 		}
 		for i := 0; ok && i < len(req.Files); i++ {
 			req.Files[i], ok = resolve(req.Files[i])
+		}
+		for j := 0; ok && j < len(req.Ops); j++ {
+			op := &req.Ops[j]
+			for i := 0; ok && i < len(op.Items); i++ {
+				op.Items[i].File, ok = resolve(op.Items[i].File)
+			}
+			for i := 0; ok && i < len(op.Files); i++ {
+				op.Files[i], ok = resolve(op.Files[i])
+			}
 		}
 		a.mu.Unlock()
 		if !ok {

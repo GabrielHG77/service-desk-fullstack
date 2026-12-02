@@ -385,6 +385,32 @@ async function main() {
     check("cópia de antes", fs.readdirSync(path.join(tmp, "copias")).length === 1);
     check("a tabela foi lida de novo sem o item", !(await model(() => window.cbaModel.result.rows.some((r) => r["Sales Doc."] === 21382726 && r.Item === 120))));
 
+    // Com a busca ativa, aparece o botão "Excluir as N linhas filtradas".
+    await page.fill("#search", "Obra_Sales_BoQ_List_R15_REV0");
+    await page.waitForFunction(() => !document.querySelector("#filtered-delete").hidden);
+    check("botão das linhas filtradas", /Excluir as \d+ linhas filtradas/.test(await page.textContent("#filtered-delete")), await page.textContent("#filtered-delete"));
+    await page.fill("#search", "");
+    await page.waitForFunction(() => document.querySelector("#filtered-delete").hidden);
+    // Seleção: clique e Shift+clique selecionam um retângulo de 2 linhas × 2 colunas; o botão direito exclui as
+    // 2 linhas de uma vez.
+    const before = await model(() => window.cbaModel.result.rows.length);
+    await page.click('#grid tr[data-i="0"] td[data-c="4"]');
+    await page.click('#grid tr[data-i="1"] td[data-c="5"]', { modifiers: ["Shift"] });
+    check("Shift+clique seleciona o retângulo", (await page.$$("#grid td.sel")).length === 4);
+    await page.click('#grid tr[data-i="1"] td[data-c="5"]', { button: "right" });
+    await page.waitForSelector("#ctx-menu:not([hidden])");
+    const ctx2 = await page.textContent("#ctx-menu");
+    check("menu da seleção", ctx2.includes("4 células selecionadas") && ctx2.includes("Excluir as 2 linhas selecionadas"), ctx2);
+    await page.click('#ctx-menu [data-i="2"]');
+    await page.waitForSelector("#confirm:not([hidden])");
+    check("pergunta pelas 2 linhas", (await page.textContent("#confirm-title")).includes("Excluir 2 linhas"), await page.textContent("#confirm-title"));
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#confirm-yes");
+    await toast();
+    await idle();
+    const after = await model(() => window.cbaModel.result.rows.length);
+    check("as 2 linhas saíram de uma vez", after === before - 2, [before, after]);
+
     // 8. Atualização do app: no desenvolvimento ela fica desligada (sem faixa); com uma versão nova baixada (simulada
     // aqui), a faixa aparece e Reiniciar agora pede ao programa para trocar. Depois de atualizar, um aviso.
     check("sem faixa de atualização quando não há versão nova", await page.isHidden("#update-bar"));

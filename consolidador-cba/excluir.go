@@ -34,6 +34,7 @@ type excluirReq struct {
 	Planilha string        `json:"-"`      // the consolidated spreadsheet ("" = leave it)
 	Backup   *bool         `json:"backup"` // the spreadsheet's own .bak, as Gravar does
 	Copies   string        `json:"-"`      // where the copies of the files go
+	Ops      []excluirOp   `json:"ops"`    // several deletions at once; empty = the one above
 }
 
 type excluirResult struct {
@@ -54,15 +55,18 @@ var fromCharsOf = map[string][]string{
 
 var errKeyColumn = errors.New("Sales Doc., Item e Arquivo Origem dizem de qual item é cada linha: exclua a linha inteira")
 
-func excluir(req excluirReq) (excluirResult, error) {
-	var out excluirResult
-	if req.What != "cell" && req.What != "row" && req.What != "column" {
-		return out, errors.New("pedido de exclusão inválido")
-	}
-	if req.What != "row" && keyColumns[canon(req.Column)] {
-		return out, errKeyColumn
-	}
-	// Which source files change, and for cell and row, which items in each.
+// excluirOp is one deletion of a request: several (the cells, rows or columns selected in the table) go together,
+// with one copy of each file made before the first change.
+type excluirOp struct {
+	What   string        `json:"what"`
+	Column string        `json:"column"`
+	Source string        `json:"source"`
+	Items  []excluirItem `json:"items"`
+	Files  []string      `json:"files"`
+}
+
+// filesOf: the source files an operation changes, and for cell and row, which items in each.
+func (op excluirOp) filesOf() (map[string][]excluirItem, []string) {
 	byFile := map[string][]excluirItem{}
 	var order []string
 	add := func(p string) {
@@ -71,21 +75,49 @@ func excluir(req excluirReq) (excluirResult, error) {
 			order = append(order, p)
 		}
 	}
-	if req.What == "column" {
-		for _, p := range req.Files {
+	if op.What == "column" {
+		for _, p := range op.Files {
 			add(p)
 		}
 	} else {
-		for _, it := range req.Items {
+		for _, it := range op.Items {
 			add(it.File)
 			byFile[it.File] = append(byFile[it.File], it)
 		}
 	}
 	sort.Strings(order)
+	return byFile, order
+}
+
+func excluir(req excluirReq) (excluirResult, error) {
+	var out excluirResult
+	ops := req.Ops
+	if len(ops) == 0 {
+		ops = []excluirOp{{What: req.What, Column: req.Column, Source: req.Source, Items: req.Items, Files: req.Files}}
+	}
+	for _, op := range ops {
+		if op.What != "cell" && op.What != "row" && op.What != "column" {
+			return out, errors.New("pedido de exclusão inválido")
+		}
+		if op.What != "row" && keyColumns[canon(op.Column)] {
+			return out, errKeyColumn
+		}
+	}
+	// Cells first, then rows, then columns: a column taken out would move the cells after it.
+	rank := map[string]int{"cell": 0, "row": 1, "column": 2}
+	sort.SliceStable(ops, func(i, j int) bool { return rank[ops[i].What] < rank[ops[j].What] })
 	// Every file is checked first (Excel not holding it), so a deletion never stops halfway.
-	for _, p := range order {
-		if err := writable(p); err != nil {
-			return out, fmt.Errorf("%s: %w", filepath.Base(p), err)
+	seen := map[string]bool{}
+	for _, op := range ops {
+		_, order := op.filesOf()
+		for _, p := range order {
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			if err := writable(p); err != nil {
+				return out, fmt.Errorf("%s: %w", filepath.Base(p), err)
+			}
 		}
 	}
 	if req.Planilha != "" {
@@ -97,43 +129,55 @@ func excluir(req excluirReq) (excluirResult, error) {
 			req.Planilha = ""
 		}
 	}
+	copied := map[string]bool{}
 	copies := func(p string) error {
-		if req.Copies == "" {
+		if req.Copies == "" || copied[p] {
 			return nil
 		}
 		if err := os.MkdirAll(req.Copies, 0o755); err != nil {
 			return err
 		}
+		copied[p] = true
 		out.Copies = req.Copies
 		return copyFile(p, filepath.Join(req.Copies, filepath.Base(p)))
 	}
-	for _, p := range order {
-		if err := copies(p); err != nil {
-			return out, fmt.Errorf("não foi possível guardar a cópia de %s: %w", filepath.Base(p), err)
+	changedFiles := map[string]bool{}
+	for _, op := range ops {
+		one := req
+		one.What, one.Column, one.Source, one.Items, one.Files = op.What, op.Column, op.Source, op.Items, op.Files
+		byFile, order := op.filesOf()
+		for _, p := range order {
+			if err := copies(p); err != nil {
+				return out, fmt.Errorf("não foi possível guardar a cópia de %s: %w", filepath.Base(p), err)
+			}
+			var changed bool
+			var err error
+			if req.Kind == "boq" {
+				changed, err = excluirBoq(p, one, byFile[p])
+			} else {
+				changed, err = excluirSap(p, one, byFile[p])
+			}
+			if err != nil {
+				return out, fmt.Errorf("%s: %w", filepath.Base(p), err)
+			}
+			if changed && !changedFiles[p] {
+				changedFiles[p] = true
+				out.Files = append(out.Files, filepath.Base(p))
+			}
 		}
-		var changed bool
-		var err error
-		if req.Kind == "boq" {
-			changed, err = excluirBoq(p, req, byFile[p])
-		} else {
-			changed, err = excluirSap(p, req, byFile[p])
+		if req.Planilha != "" {
+			if err := copies(req.Planilha); err != nil {
+				return out, fmt.Errorf("não foi possível guardar a cópia de %s: %w", filepath.Base(req.Planilha), err)
+			}
+			if copied[req.Planilha] && out.Planilha > 0 {
+				one.Backup = nil // the .bak of the spreadsheet only before the first change
+			}
+			n, err := excluirPlanilha(one)
+			if err != nil {
+				return out, fmt.Errorf("%s: %w", filepath.Base(req.Planilha), err)
+			}
+			out.Planilha += n
 		}
-		if err != nil {
-			return out, fmt.Errorf("%s: %w", filepath.Base(p), err)
-		}
-		if changed {
-			out.Files = append(out.Files, filepath.Base(p))
-		}
-	}
-	if req.Planilha != "" {
-		if err := copies(req.Planilha); err != nil {
-			return out, fmt.Errorf("não foi possível guardar a cópia de %s: %w", filepath.Base(req.Planilha), err)
-		}
-		n, err := excluirPlanilha(req)
-		if err != nil {
-			return out, fmt.Errorf("%s: %w", filepath.Base(req.Planilha), err)
-		}
-		out.Planilha = n
 	}
 	return out, nil
 }

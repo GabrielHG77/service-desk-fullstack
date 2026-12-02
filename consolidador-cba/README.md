@@ -83,9 +83,13 @@ algum arquivo foi alterado, entrou ou saiu. Se sim, relê só os que mudaram, at
 e avisa embaixo ("A pasta mudou…"). Ele não grava sozinho: o Gravar continua sendo seu. O arquivo temporário que o
 Excel cria enquanto um arquivo está aberto (`~$…`) não conta.
 
-**Excluir** (botão direito numa célula da tabela): o valor da célula, a linha (o item) ou a coluna; com a tabela
-filtrada, também todas as linhas que ela mostra. No cabeçalho, botão direito exclui a coluna. Sai dos arquivos de
-origem e da planilha da aba:
+**Selecionar** na tabela, como no Excel: clique numa célula, arraste, Shift+clique (até a célula) ou Ctrl+clique (soma
+ou tira). Ctrl+C copia as células selecionadas para colar no Excel.
+
+**Excluir** (botão direito na seleção): os valores das células selecionadas, as linhas (os itens) ou as colunas, de uma
+vez; Delete exclui os valores das células selecionadas. Com Filtrar ou a busca ativos, o botão **Excluir as N linhas
+filtradas** aparece ao lado do Filtrar (e no botão direito). No cabeçalho, botão direito exclui a coluna. Sai dos
+arquivos de origem e da planilha da aba:
 
 - Arquivos do SAP: cada característica é uma linha da aba Data, então a célula apaga a linha daquela característica do
   item, a linha apaga todas as linhas do item, e a coluna apaga a característica de todos os itens. Created On, SOrg.,

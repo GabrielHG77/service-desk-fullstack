@@ -1645,7 +1645,7 @@ function Board(model, grid, pane, opts) {
   };
 }
 
-const num = (n, measure) => n.toLocaleString("pt-BR", { maximumFractionDigits: measure === "lenght" ? 1 : 0 });
+const num = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 }); // sem arredondar, até 3 casas
 const signed = (d, measure) => (d > 0 ? "+" : d < 0 ? "−" : "") + num(Math.abs(d), measure);
 const ARROW = '<svg class="arrow" viewBox="0 0 14 10" aria-hidden="true"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const boards = {};

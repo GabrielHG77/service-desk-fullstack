@@ -279,7 +279,8 @@ function dateRange(table) {
 
 // ---------- desenho ----------
 
-const fmtInt = (n) => Math.round(n).toLocaleString("pt-BR");
+// Sem arredondar: os valores como são, até 3 casas (o Length das listas é em metros, 16,308).
+const fmtInt = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const fmtPct = (p, digits) => (p * 100).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits }) + "%";
 const escX = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const LABEL = "font-family:'Segoe UI',sans-serif;font-size:10.67px"; // 8 pt, a fonte dos rótulos do tema

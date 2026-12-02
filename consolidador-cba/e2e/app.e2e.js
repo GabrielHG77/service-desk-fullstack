@@ -298,7 +298,7 @@ async function main() {
     await page.click("#painel-btn");
     await page.waitForFunction(() => window.cbaModel.painel && window.cbaModel.painel.table);
     const bk = await page.textContent("#painel-kpis"), bs = await page.textContent("#painel-sub");
-    check("Painel das listas: só as linhas delas, Total Length da coluna Length", bs.includes("3 linhas") && bk.includes("Total Length (m)1,7"), [bs, bk]);
+    check("Painel das listas: só as linhas delas, Total Length da coluna Length", bs.includes("3 linhas") && bk.includes("Total Length (m)1,66"), [bs, bk]);
     await page.keyboard.press("Escape");
 
     // 5. Regravar todas as listas: o item que veio do SAP continua do SAP.

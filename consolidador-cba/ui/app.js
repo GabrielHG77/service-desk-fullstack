@@ -241,12 +241,13 @@ class AppModel {
     this.toast = null;
     this.planilha = null;      // { path, exists, rows, keys: Map "doc|item" -> arquivo, error }
     this.show = "all";         // all | new | saved: filtro da tabela
+    this.colFilters = {};      // Filtrar: coluna -> os valores (como aparecem na tabela) que ficam
     this.confirm = null;       // pergunta aberta antes de regravar
     this.conference = null;    // Conferir sem gravar: { loading } ou { before, after, result, view }
     this.painel = null;        // Painel: { loading } ou { table, filters } ou { error }
     this.update = null;        // a atualização do app: { current, latest, ready, busy, previous, error }
     observable(this, ["phase", "mode", "kind", "available", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
-      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "confirm", "conference", "painel", "update"]);
+      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "colFilters", "confirm", "conference", "painel", "update"]);
   }
 
   // Como .task {}: roda uma vez quando a tela aparece.
@@ -316,6 +317,7 @@ class AppModel {
     this.search = "";
     this.sort = null;
     this.show = "all";
+    this.colFilters = {};
     this.planilha = null;
     this.busy = true;
     this.progress = "Abrindo a planilha…";
@@ -935,16 +937,32 @@ class AppModel {
     }
   }
 
+  // Filtrar: uma linha fica se, em cada coluna filtrada, o valor dela (como a tabela mostra) é um dos marcados.
+  // except: a coluna que não conta (a lista de valores do Filtrar mostra os das linhas que os outros filtros deixam).
+  applyColFilters(rows, except) {
+    const res = this.result, dec = this.settings.decimal;
+    const active = Object.entries(this.colFilters).filter(([c]) => c !== except && res.cols.includes(c));
+    if (!active.length) return rows;
+    const sets = active.map(([c, vals]) => [c, new Set(vals)]);
+    return rows.filter((r) => sets.every(([c, set]) => set.has(CBA.displayValue(r, c, dec))));
+  }
+  setColFilter(col, values) {
+    const next = { ...this.colFilters };
+    if (values) next[col] = values; else delete next[col];
+    this.colFilters = next;
+  }
+
   // Derivado e memorizado: só recalcula quando resultado, seleção, busca, ordem, filtro ou planilha mudam.
   visibleRows() {
     const res = this.result;
     if (!res) return [];
-    const key = [res, this.selection, this.search, this.sort, this.show, this.planilha];
+    const key = [res, this.selection, this.search, this.sort, this.show, this.planilha, this.colFilters];
     if (this.visKey && key.every((v, i) => v === this.visKey[i])) return this.vis;
     let rows = res.rows;
     if (this.selection !== null) { const set = new Set(this.selection); rows = rows.filter((r) => set.has(r.file)); }
     if (this.show === "new") { const set = this.pending().set; rows = rows.filter((r) => set.has(r)); }
     if (this.show === "saved") rows = rows.filter((r) => this.isSaved(r));
+    rows = this.applyColFilters(rows);
     const q = fold(this.search.trim());
     if (q) {
       const dec = this.settings.decimal;
@@ -1284,7 +1302,7 @@ class LazyTable {
       const b = ev.target.closest("[data-col]");
       if (b) model.toggleSort(b.dataset.col);
     });
-    model.observe(["result", "selection", "search", "sort", "show", "planilha"], () => this.update());
+    model.observe(["result", "selection", "search", "sort", "show", "planilha", "colFilters"], () => this.update());
   }
 
   update() {
@@ -1301,6 +1319,8 @@ class LazyTable {
       const q = m.search.trim();
       empty.innerHTML = q
         ? `<strong>Nenhum resultado para “${esc(q)}”</strong><span>Confira a grafia ou busque outro termo.</span>`
+        : Object.keys(m.colFilters).length
+          ? `<strong>Nenhuma linha com esses filtros</strong><span>Mude os valores marcados em Filtrar, ou tire um filtro clicando no ×.</span>`
         : m.selection && !m.selection.length
           ? `<strong>Nenhum arquivo marcado</strong><span>Marque os arquivos na barra lateral, ou clique em Todos os arquivos.</span>`
           : m.show !== "all"
@@ -1540,16 +1560,112 @@ function ColumnPicker(model, textarea, extras) {
 function TableBar(model) {
   model.observe(["planilha", "show", "selection", "result", "mode"], () => {
     const pl = model.planilha;
-    $("table-bar").hidden = !pl || !!pl.error || model.mode !== "folder";
+    const withPlanilha = !!pl && !pl.error && model.mode === "folder";
+    $("table-bar").hidden = !model.result;
+    $("show-filter").hidden = !withPlanilha;
     for (const b of document.querySelectorAll("#show-filter [data-show]")) b.setAttribute("aria-checked", String(b.dataset.show === model.show));
     const rels = model.isAll() ? model.selectable() : model.selection;
-    $("regravar").hidden = !rels.length || !pl || model.savedIn(rels) === 0;
+    $("regravar").hidden = !withPlanilha || !rels.length || model.savedIn(rels) === 0;
     $("regravar").textContent = model.isAll() && rels.length > 1 ? "Regravar todos os arquivos na planilha…"
       : rels.length > 1 ? `Regravar os ${fmtInt(rels.length)} arquivos marcados na planilha…` : "Regravar este arquivo na planilha…";
   });
   $("show-filter").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-show]");
     if (b) model.show = b.dataset.show;
+  });
+  ColumnFilter(model);
+}
+
+// Filtrar, como o filtro do Excel: escolhe a coluna, busca entre os valores dela e marca os que ficam na tabela.
+// Os filtros ativos ficam ao lado do botão (clicar abre de novo; × tira).
+function ColumnFilter(model) {
+  const btn = $("filter-btn"), pop = $("filter-pop"), colSel = $("filter-col"), search = $("filter-search"), list = $("filter-values");
+  const BLANK = "(Em branco)";
+  let col = null, query = "", values = [];
+  const LIMIT = 500;
+  const show = (open) => {
+    pop.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open) { fill(); search.focus(); }
+  };
+  // Os valores da coluna nas linhas que a tabela mostraria sem o filtro dela (arquivos marcados, Todas/Novas/Já
+  // gravadas e os outros filtros), com quantas linhas cada um tem.
+  function collect() {
+    const res = model.result;
+    if (!res || !col) { values = []; return; }
+    let rows = res.rows;
+    if (model.selection !== null) { const set = new Set(model.selection); rows = rows.filter((r) => set.has(r.file)); }
+    if (model.show === "new") { const set = model.pending().set; rows = rows.filter((r) => set.has(r)); }
+    if (model.show === "saved") rows = rows.filter((r) => model.isSaved(r));
+    rows = model.applyColFilters(rows, col);
+    const dec = model.settings.decimal, count = new Map();
+    for (const r of rows) { const v = CBA.displayValue(r, col, dec); count.set(v, (count.get(v) || 0) + 1); }
+    values = [...count.entries()].sort((a, b) => (a[0] === "" ? 1 : b[0] === "" ? -1 : collator.compare(a[0], b[0])));
+  }
+  function fill() {
+    const res = model.result;
+    if (!res) return;
+    if (!col || !res.cols.includes(col)) col = Object.keys(model.colFilters).find((c) => res.cols.includes(c)) || res.cols[0];
+    colSel.innerHTML = res.cols.map((c) => `<option value="${esc(c)}"${c === col ? " selected" : ""}>${esc(c)}${model.colFilters[c] ? "  (filtrada)" : ""}</option>`).join("");
+    collect();
+    draw();
+  }
+  function draw() {
+    const kept = model.colFilters[col] ? new Set(model.colFilters[col]) : null;
+    const q = fold(query.trim());
+    const shown = values.filter(([v]) => !q || fold(v || BLANK).includes(q));
+    list.innerHTML = shown.length
+      ? shown.slice(0, LIMIT).map(([v, n]) => `<li><label><input type="checkbox" data-value="${esc(v)}"${!kept || kept.has(v) ? " checked" : ""}>` +
+        `<span class="v" title="${esc(v || BLANK)}">${esc(v || BLANK)}</span><span class="n">${fmtInt(n)}</span></label></li>`).join("") +
+        (shown.length > LIMIT ? `<li class="note">e mais ${fmtInt(shown.length - LIMIT)}: refine a busca.</li>` : "")
+      : `<li class="note">${values.length ? "Nenhum valor com esse texto." : "A coluna não tem valores nas linhas da tabela."}</li>`;
+    const on = kept ? values.filter(([v]) => kept.has(v)).length : values.length;
+    $("filter-count").textContent = `${fmtInt(on)} de ${fmtInt(values.length)} marcados`;
+    $("filter-all").textContent = q ? "Marcar os que aparecem" : "Marcar todos";
+    $("filter-none").textContent = q ? "Desmarcar os que aparecem" : "Desmarcar todos";
+    $("filter-clear").disabled = !kept;
+  }
+  // Grava o que fica marcado; todos marcados = sem filtro nessa coluna.
+  const save = (kept) => model.setColFilter(col, kept.size === values.length && values.every(([v]) => kept.has(v)) ? null : [...kept]);
+  const current = () => new Set(model.colFilters[col] || values.map(([v]) => v));
+  const visible = () => [...list.querySelectorAll("input[data-value]")].map((x) => x.dataset.value);
+
+  btn.addEventListener("click", (ev) => { ev.stopPropagation(); show(pop.hidden); });
+  pop.addEventListener("click", (ev) => ev.stopPropagation());
+  document.addEventListener("click", () => { if (!pop.hidden) show(false); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !pop.hidden) { show(false); btn.focus(); } });
+  colSel.addEventListener("change", () => { col = colSel.value; query = ""; search.value = ""; collect(); draw(); });
+  let typing;
+  search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { query = search.value; draw(); }, 100); });
+  list.addEventListener("change", (ev) => {
+    const box = ev.target.closest("[data-value]");
+    if (!box) return;
+    const kept = current();
+    if (box.checked) kept.add(box.dataset.value); else kept.delete(box.dataset.value);
+    save(kept);
+  });
+  $("filter-all").addEventListener("click", () => { const kept = current(); for (const v of visible()) kept.add(v); save(kept); });
+  $("filter-none").addEventListener("click", () => { const kept = current(); for (const v of visible()) kept.delete(v); save(kept); });
+  $("filter-clear").addEventListener("click", () => model.setColFilter(col, null));
+  $("filter-ok").addEventListener("click", () => { show(false); btn.focus(); });
+
+  model.observe(["colFilters", "result", "selection", "show", "planilha"], () => {
+    const res = model.result;
+    const active = res ? Object.entries(model.colFilters).filter(([c]) => res.cols.includes(c)) : [];
+    btn.classList.toggle("on", active.length > 0);
+    btn.querySelector("span").textContent = active.length ? `Filtrar (${active.length})` : "Filtrar";
+    $("filter-chips").innerHTML = active.map(([c, vals]) => {
+      const label = vals.length === 1 ? `${c}: ${vals[0] || BLANK}` : `${c}: ${fmtInt(vals.length)} valores`;
+      return `<span class="chip"><button class="open" type="button" data-chip="${esc(c)}" title="Mudar o filtro de ${esc(c)}">${esc(label)}</button>` +
+        `<button class="x" type="button" data-unchip="${esc(c)}" aria-label="Tirar o filtro de ${esc(c)}">×</button></span>`;
+    }).join("");
+    if (!pop.hidden) { collect(); draw(); }
+  });
+  $("filter-chips").addEventListener("click", (ev) => {
+    const x = ev.target.closest("[data-unchip]");
+    if (x) { model.setColFilter(x.dataset.unchip, null); return; }
+    const o = ev.target.closest("[data-chip]");
+    if (o) { ev.stopPropagation(); col = o.dataset.chip; query = ""; search.value = ""; show(true); }
   });
 }
 

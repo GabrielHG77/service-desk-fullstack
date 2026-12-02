@@ -124,6 +124,31 @@
           <button type="button" role="radio" data-show="new">Novas</button>
           <button type="button" role="radio" data-show="saved">Já gravadas</button>
         </div>
+        <div class="menu-anchor col-filter">
+          <button class="btn small" type="button" id="filter-btn" aria-haspopup="dialog" aria-expanded="false" title="Filtrar a tabela pelos valores de uma coluna, como no Excel">
+            <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M3 4.5h14l-5.5 6.3v4.7l-3 1.5v-6.2z"/></svg>
+            <span>Filtrar</span>
+          </button>
+          <div class="filter-pop" id="filter-pop" role="dialog" aria-label="Filtrar por coluna" hidden>
+            <label class="filter-field">Coluna<select id="filter-col"></select></label>
+            <label class="filter-search">
+              <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m12.4 12.4 4.3 4.3"/></svg>
+              <input type="search" id="filter-search" placeholder="Buscar valor" autocomplete="off" spellcheck="false" aria-label="Buscar valor da coluna">
+            </label>
+            <div class="filter-tools">
+              <button class="link" type="button" id="filter-all">Marcar todos</button>
+              <button class="link" type="button" id="filter-none">Desmarcar todos</button>
+              <span class="filter-count" id="filter-count"></span>
+            </div>
+            <ul class="filter-values" id="filter-values" aria-label="Valores"></ul>
+            <div class="filter-actions">
+              <button class="btn small" type="button" id="filter-clear">Limpar esta coluna</button>
+              <button class="btn small prominent" type="button" id="filter-ok">OK</button>
+            </div>
+          </div>
+        </div>
+        <div class="filter-chips" id="filter-chips"></div>
+        <span class="table-bar-gap"></span>
         <button class="btn small" type="button" id="regravar" data-action="ask-regravar" hidden>Regravar este arquivo na planilha…</button>
       </div>
       <div class="card table-card">

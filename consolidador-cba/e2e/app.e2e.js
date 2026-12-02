@@ -261,6 +261,23 @@ async function main() {
     check("700/10 da exportação sem colunas: data, SOrg. e quantidade", p700["Created On"] === "14/08/2026" && p700["SOrg."] === "BR10" && p700["Order Quantity"] === "3", p700);
     check("a tabela do SAP segue a lista do SAP", !(await page.textContent("#grid thead")).includes("System Type"));
 
+    // Filtrar: a coluna Material, buscando o valor, só MCP2-30; a etiqueta aparece e o × tira.
+    const shownRows = () => model(() => window.cbaModel.visibleRows().length);
+    const allRows = await shownRows();
+    await page.click("#filter-btn");
+    await page.waitForSelector("#filter-pop:not([hidden])");
+    await page.selectOption("#filter-col", "Material");
+    await page.click("#filter-none");
+    await page.fill("#filter-search", "mcp2-30");
+    await page.waitForFunction(() => document.querySelectorAll("#filter-values input[data-value]").length === 1);
+    await page.check('#filter-values input[data-value="MCP2-30"]');
+    await page.waitForFunction(() => window.cbaModel.visibleRows().length === 2);
+    check("Filtrar: busca o valor e mostra só as linhas dele", (await page.textContent("#filter-count")).includes("1 de 3 marcados"), await page.textContent("#filter-count"));
+    await page.click("#filter-ok");
+    check("etiqueta do filtro", (await page.textContent("#filter-chips")).includes("Material: MCP2-30") && (await page.textContent("#filter-btn")).includes("Filtrar (1)"));
+    await page.click('#filter-chips [data-unchip="Material"]');
+    check("o × tira o filtro", (await shownRows()) === allRows && !(await page.textContent("#filter-chips")));
+
     // Painel: os gráficos com a planilha de hoje, com filtros.
     await page.click("#painel-btn");
     await page.waitForFunction(() => window.cbaModel.painel && window.cbaModel.painel.table);

@@ -365,7 +365,36 @@ h1 { margin: 0; font: 700 28px/1.15 var(--font-display); letter-spacing: -.01em;
 .source-list li[aria-selected="true"] .pick:checked::after { border-color: var(--sel); }
 .new-badge { font-size: 11.5px; font-weight: 700; color: #171717; background: var(--accent); border-radius: 10px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
 #confirm-text { white-space: pre-line; }
-.table-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; flex: none; }
+.table-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none; }
+.table-bar-gap { flex: 1; }
+/* Filtrar: os valores de uma coluna, com busca, como o filtro do Excel */
+.col-filter #filter-btn.on { border-color: var(--ink); background: var(--accent-soft); }
+.filter-pop {
+  position: absolute; left: 0; top: calc(100% + 6px); z-index: 25; width: 340px; max-width: calc(100vw - 40px);
+  padding: 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.filter-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-body); }
+.filter-field select { height: 34px; border: 1px solid var(--field); border-radius: 8px; padding: 0 8px; background: var(--card); color: var(--ink); font-size: 13px; }
+.filter-search { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: var(--ink-2); }
+.filter-search .sym { width: 15px; height: 15px; }
+.filter-search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font-size: 13px; user-select: text; }
+.filter-search:focus-within, .filter-field select:focus { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); outline: none; }
+.filter-tools { display: flex; align-items: center; gap: 12px; }
+.filter-count { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+.filter-values { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--line-2); border-radius: 8px; }
+.filter-values li label { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 10px; font-size: 13px; cursor: pointer; }
+.filter-values li label:hover { background: var(--hover); }
+.filter-values input { accent-color: var(--check); margin: 0; }
+.filter-values .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.filter-values .n { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.filter-values .note { padding: 8px 10px; font-size: 12px; color: var(--ink-2); }
+.filter-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border-radius: 14px; border: 1px solid var(--ink); background: var(--accent-soft); font-size: 12.5px; }
+.chip button { border: 0; background: none; cursor: pointer; padding: 0 4px; height: 24px; border-radius: 12px; color: var(--ink); }
+.chip .open { font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.chip .x:hover { background: var(--hover); }
 .alert { width: 440px; padding: 22px 22px 18px; gap: 8px; }
 .alert h2 { margin: 0; font: 700 18px/1.3 var(--font-display); }
 .alert p { margin: 0; color: var(--ink-body); font-size: 13.5px; }

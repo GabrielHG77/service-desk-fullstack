@@ -74,6 +74,10 @@ Na faixa preta de cima, **Arquivos do SAP | Listas BoQ** troca o tipo de arquivo
 que o app lembra, e a sua planilha (veja "Uma planilha para cada aba" abaixo). Na mesma faixa ficam o **Painel** (os gráficos do
 Power BI com a planilha de hoje), a versão e os Ajustes.
 
+Em cima da tabela, **Filtrar** funciona como o filtro do Excel: escolha a coluna, busque entre os valores dela e marque
+os que ficam (com quantas linhas cada um tem). Dá para filtrar várias colunas; cada filtro vira uma etiqueta ao lado
+do botão, que abre de novo com um clique ou sai no ×.
+
 Atalhos: F5 atualiza, Ctrl+S grava na planilha, Ctrl+F busca, Ctrl+E exporta uma cópia, Ctrl+, abre os Ajustes.
 
 Claro ou escuro: **Ajustes > Aparência > Tema**. Automático segue o tema do Windows; Claro e Escuro valem sempre.

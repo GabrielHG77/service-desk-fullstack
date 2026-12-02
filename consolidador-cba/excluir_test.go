@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/xuri/excelize/v2"
@@ -187,5 +188,45 @@ func TestExcluirVariasDeUmaVez(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(copies); len(entries) != 1 {
 		t.Errorf("uma cópia por arquivo: %v", entries)
+	}
+}
+
+// Um caminho com mais de 207 caracteres (lista BoQ de nome longo numa pasta funda do Y:): o excelize recusaria
+// salvar com SaveAs; a exclusão e a planilha gravam assim mesmo.
+func TestExcluirCaminhoLongo(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), strings.Repeat("BR10 IndustrialEngineering Public 03-ApplicationEngineering ", 2), "Dashboard 2026", "DadosBoQ")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "260617_102732f.bignardi Sales BoQ List R15 - transportadores monofinger sook.xlsm")
+	if len(src) <= excelize.MaxFilePathLength {
+		t.Fatalf("o caminho do teste precisa passar de %d: %d", excelize.MaxFilePathLength, len(src))
+	}
+	writeBook(t, filepath.Join(t.TempDir(), "x.xlsx"), map[string][][]any{"BoQ": {{"SAP POS Number"}}}) // aquece
+	f := excelize.NewFile()
+	f.SetSheetName("Sheet1", "BoQ")
+	for i, r := range [][]any{{"Order Date:", 46240}, {"SAP POS Number", "SAP Material Number", "Pitch (P)"}, {10, "AT-1", 60}, {20, "AT-2", 90}} {
+		f.SetSheetRow("BoQ", cellName(1, i+1), &r)
+	}
+	if err := saveBook(f, src); err != nil {
+		t.Fatal(err)
+	}
+	pl := filepath.Join(dir, strings.Repeat("Consolidado ", 6)+".xlsx")
+	if _, err := writePlanilha(pl, gravarReq{Columns: []string{"Sales Doc.", "Item", "Arquivo Origem", "AT_MCP2_PIT_M"},
+		Rows: [][]any{{nil, 10.0, filepath.Base(src), "60"}, {nil, 20.0, filepath.Base(src), "90"}}}, true); err != nil {
+		t.Fatalf("gravar com caminho longo: %v", err)
+	}
+	key := itemKey(nil, 20, filepath.Base(src))
+	out, err := excluir(excluirReq{Kind: "boq", Planilha: pl, Copies: filepath.Join(dir, "copias"), Ops: []excluirOp{
+		{What: "row", Items: []excluirItem{{File: src, Item: 20, Key: key}}}}})
+	if err != nil || len(out.Files) != 1 || out.Planilha != 1 {
+		t.Fatalf("excluir com caminho longo: %+v %v", out, err)
+	}
+	g, err := readGrid(src, "")
+	if err != nil || len(g.Rows) != 3 {
+		t.Errorf("a posição 20 ficou: %v %v", g, err)
+	}
+	if info, _ := readPlanilha(pl); info.Rows != 1 {
+		t.Errorf("planilha: %d linhas", info.Rows)
 	}
 }

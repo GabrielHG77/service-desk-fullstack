@@ -25,7 +25,7 @@ func writeTableXlsx(path string, t exportTable) error {
 		return err
 	}
 	if len(t.Cols) == 0 {
-		return f.SaveAs(path)
+		return saveBook(f, path)
 	}
 	dateFormat := "dd/mm/yyyy"
 	dateStyle, err := f.NewStyle(&excelize.Style{CustomNumFmt: &dateFormat})
@@ -96,7 +96,7 @@ func writeTableXlsx(path string, t exportTable) error {
 	if err := sw.Flush(); err != nil {
 		return err
 	}
-	return f.SaveAs(path)
+	return saveBook(f, path)
 }
 
 // exactWidths is how many columns get their own width. excelize goes over every column already set each time a width

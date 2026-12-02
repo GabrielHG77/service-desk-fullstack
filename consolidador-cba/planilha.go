@@ -459,10 +459,29 @@ func openForWriting(path string, backup bool) (*excelize.File, string, error) {
 	return f, copyPath, nil
 }
 
-// saveSwapped saves beside the original and then swaps, so a failure never leaves half a spreadsheet.
+// saveBook writes the workbook to path. excelize's SaveAs refuses a path longer than 207 characters (a BoQ list with
+// a long name in a deep folder of the Y: drive), so the file is written by hand: f.Path still tells excelize the kind
+// of file (.xlsm keeps its macros), and Go opens long paths on Windows by itself.
+func saveBook(f *excelize.File, path string) error {
+	f.Path = path
+	w, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0o666)
+	if err != nil {
+		return err
+	}
+	if err := f.Write(w); err != nil {
+		w.Close()
+		return err
+	}
+	return w.Close()
+}
+
+// saveSwapped saves beside the original and then swaps, so a failure never leaves half a spreadsheet. The file being
+// written has a short name, so a long one does not get longer.
 func saveSwapped(f *excelize.File, path string) error {
-	tmp := filepath.Join(filepath.Dir(path), "~cba-gravando-"+filepath.Base(path))
-	if err := f.SaveAs(tmp); err != nil {
+	tmp := filepath.Join(filepath.Dir(path), fmt.Sprintf("~cba-%d%s", time.Now().UnixNano()%1e9, filepath.Ext(path)))
+	err := saveBook(f, tmp)
+	f.Path = path
+	if err != nil {
 		os.Remove(tmp)
 		return err
 	}

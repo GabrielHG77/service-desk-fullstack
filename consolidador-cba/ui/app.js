@@ -272,6 +272,7 @@ class AppModel {
         visuals: c.visuals && typeof c.visuals === "object" ? c.visuals : {}
       };
       this.watchUpdates();
+      this.watchFolder();
       this.kind = this.settings.kind;
       this.folders = { sap: c.folder || "", boq: c.boqFolder || "" };
       await this.loadPlanilha();
@@ -529,6 +530,36 @@ class AppModel {
     };
     look();
     setInterval(look, 15000);
+  }
+
+  // A pasta aberta é conferida sozinha (a cada 20 s e quando a janela volta a ficar em primeiro plano): um arquivo
+  // alterado, novo ou que saiu faz a tabela ser lida de novo. Só os arquivos que mudaram são relidos (o resto vem
+  // da memória). Nada é gravado sozinho.
+  watchFolder() {
+    setInterval(() => this.checkFolder(), 20000);
+    window.addEventListener("focus", () => this.checkFolder());
+  }
+  async checkFolder() {
+    if (this.checking || this.busy || this.mode !== "folder" || !this.source || this.conference || this.painel || this.confirm || this.phase !== "ready") return;
+    this.checking = true;
+    const source = this.source;
+    try {
+      const list = await source.list();
+      if (source !== this.source || this.busy) return;
+      const sig = (f) => `${f.size}|${f.modified}`;
+      // O ~$arquivo que o Excel cria enquanto alguém está com um arquivo aberto não conta.
+      const was = new Map(this.files.filter((f) => !f.temp).map((f) => [f.rel, sig(f)]));
+      const now = new Map(list.files.filter((f) => !f.temp).map((f) => [f.rel, sig(f)]));
+      const changed = [...now].filter(([rel, s]) => was.has(rel) && was.get(rel) !== s).length;
+      const added = [...now.keys()].filter((rel) => !was.has(rel)).length;
+      const removed = [...was.keys()].filter((rel) => !now.has(rel)).length;
+      if (!changed && !added && !removed) return;
+      await this.refresh();
+      const what = [changed && plural(changed, "arquivo alterado", "arquivos alterados"), added && plural(added, "arquivo novo", "arquivos novos"),
+        removed && plural(removed, "arquivo saiu", "arquivos saíram")].filter(Boolean).join(", ");
+      this.notify(`A pasta mudou (${what}): a tabela foi lida de novo.`, "info");
+    } catch (err) { /* a pasta não respondeu agora (o drive Y: fora do ar): tenta de novo depois */ }
+    finally { this.checking = false; }
   }
 
   async applyUpdate() {

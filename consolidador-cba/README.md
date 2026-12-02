@@ -78,6 +78,11 @@ Em cima da tabela, **Filtrar** funciona como o filtro do Excel: escolha a coluna
 os que ficam (com quantas linhas cada um tem). Dá para filtrar várias colunas; cada filtro vira uma etiqueta ao lado
 do botão, que abre de novo com um clique ou sai no ×.
 
+O app fica de olho na pasta aberta: a cada 20 segundos, e sempre que a janela volta para a frente, ele confere se
+algum arquivo foi alterado, entrou ou saiu. Se sim, relê só os que mudaram, atualiza a tabela e os "Novos para gravar"
+e avisa embaixo ("A pasta mudou…"). Ele não grava sozinho: o Gravar continua sendo seu. O arquivo temporário que o
+Excel cria enquanto um arquivo está aberto (`~$…`) não conta.
+
 Atalhos: F5 atualiza, Ctrl+S grava na planilha, Ctrl+F busca, Ctrl+E exporta uma cópia, Ctrl+, abre os Ajustes.
 
 Claro ou escuro: **Ajustes > Aparência > Tema**. Automático segue o tema do Windows; Claro e Escuro valem sempre.

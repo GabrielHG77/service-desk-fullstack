@@ -303,8 +303,12 @@ async function main() {
     check("planilha em dia: a lista não muda o que veio do SAP", (await primary()).trim() === "Planilha em dia", await primary());
 
     // 4. Uma revisão nova da obra: o item é atualizado, sem linha nova.
+    // O app confere a pasta sozinho (aqui, ao voltar o foco para a janela): a revisão nova entra sem clicar em nada.
+    await page.evaluate(() => { window.cbaModel.toast = null; });
     boqFile("Obra_Sales_BoQ_List_R15_REV03.xlsm", { date: 46240 }, [conveyor(10, "AT-RM8310-E2", 1, 1000)]);
-    await page.click("#refresh");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(() => window.cbaModel.files.length === 4 && !window.cbaModel.busy);
+    check("lê sozinho o arquivo novo da pasta", (await toast()).includes("A pasta mudou (1 arquivo novo)"));
     await idle();
     check("REV03: 1 item a atualizar", (await primary()).trim() === "Atualizar 1 item", await primary());
     t = await gravar();

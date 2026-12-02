@@ -878,6 +878,12 @@ class AppModel {
 
   selectable() { return this.files.filter((f) => !f.temp).map((f) => f.rel); }
   isAll() { return this.selection === null; }
+  // Os arquivos que os gráficos (Conferir e Painel) mostram: os marcados na barra lateral da aba aberta, pelo nome
+  // (o Arquivo Origem da planilha). Sem pasta aberta: null, todas as linhas da aba.
+  chartFiles() {
+    if (this.mode !== "folder" || !this.files.length) return null;
+    return this.files.filter((f) => !f.temp && this.picks(f.rel)).map((f) => f.name);
+  }
   picks(rel) { return this.selection === null || this.selection.includes(rel); }
   setSelection(set) {
     const all = this.selectable();
@@ -1658,7 +1664,10 @@ function ConferenciaView(model) {
   // Só as linhas da aba aberta: numa planilha com as duas juntas, os gráficos do SAP e os das listas não se misturam.
   let mine = null;
   const tables = (c) => {
-    if (!mine || mine.c !== c) mine = { c, before: CBA_DASH.ofKind(c.before, model.kind), after: CBA_DASH.ofKind(c.after, model.kind) };
+    if (!mine || mine.c !== c) {
+      const files = model.chartFiles(); // só os Excel lidos (marcados) nesta aba
+      mine = { c, before: CBA_DASH.ofFiles(CBA_DASH.ofKind(c.before, model.kind), files), after: CBA_DASH.ofFiles(CBA_DASH.ofKind(c.after, model.kind), files) };
+    }
     return mine;
   };
   const board = boards.conf = Board(model, $("dash-page"), $("dash-pane"), {
@@ -1750,7 +1759,7 @@ function PainelView(model) {
     }
     if (!p.table) return;
     if (!table || p.table !== table.src) {
-      table = CBA_DASH.ofKind(p.table, model.kind); // só as linhas da aba aberta
+      table = CBA_DASH.ofFiles(CBA_DASH.ofKind(p.table, model.kind), model.chartFiles()); // só os Excel lidos nesta aba
       table.src = p.table;
       options = { months: CBA_DASH.valuesOf(table, "Created On"), files: CBA_DASH.valuesOf(table, "Arquivo Origem"), sorgs: CBA_DASH.valuesOf(table, "SOrg.") };
     }
@@ -1764,6 +1773,7 @@ function PainelView(model) {
     const range = CBA_DASH.dateRange(filtered);
     $("painel-sub").textContent = [`${table.sheet ? `Aba ${table.sheet} de ` : ""}${pl ? baseName(pl.path) : "a planilha"}`,
       plural(filtered.rows.length, "linha", "linhas") + (filtered.rows.length !== table.rows.length ? ` de ${fmtInt(table.rows.length)}` : ""),
+      model.chartFiles() ? `${plural(model.chartFiles().length, "arquivo marcado", "arquivos marcados")} na aba ${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}` : "",
       range ? `Created On de ${range[0]} a ${range[1]}` : "", "clique num gráfico para escolher a coluna"].filter(Boolean).join(" · ");
     const k = CBA_DASH.kpis(filtered);
     const kpi = (label, v, hot, m) => `<div class="card total${hot ? " hot" : ""}"><div class="label">${label}</div><div class="values"><span class="now">${num(v, m)}</span></div></div>`;

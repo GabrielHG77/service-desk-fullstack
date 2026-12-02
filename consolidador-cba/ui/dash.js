@@ -12,7 +12,6 @@
 const YELLOW = "#FFDD00";
 // theme(id, pct) do Power BI: 0 branco, 1 preto, 2 em diante as cores do tema CY26SU05; pct > 0 clareia, < 0 escurece.
 const THEME = ["#FFFFFF", "#000000", "#118DFF", "#12239E", "#E66C37", "#6B007B", "#E044A7", "#744EC2", "#D9B300", "#D64550"];
-const DATA_COLORS = ["#118DFF", "#12239E", "#E66C37", "#6B007B", "#E044A7", "#744EC2", "#D9B300", "#D64550", "#197278", "#1AAB40"];
 function theme(id, pct = 0) {
   const hex = THEME[id];
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -236,6 +235,14 @@ function compare(before, after, picks = {}) {
   return out;
 }
 
+// Só as linhas dos arquivos lidos na aba (os marcados na barra lateral): names, os nomes dos arquivos; null = todos.
+function ofFiles(table, names) {
+  if (!names) return table;
+  const i = table.cols.indexOf("Arquivo Origem");
+  const set = new Set([...names].map((n) => String(n).toLowerCase()));
+  return { ...table, rows: table.rows.filter((r) => i >= 0 && set.has(String(r[i] ?? "").toLowerCase())) };
+}
+
 // Só as linhas de uma aba do app: as das listas BoQ (Arquivo Origem de uma Sales BoQ List) ou as do SAP (as outras).
 // Numa planilha com as duas juntas, os gráficos de cada aba não se misturam.
 function ofKind(table, kind) {
@@ -294,9 +301,25 @@ function clip(s, px, max) {
 }
 const TITLE_H = 22;
 
-function colorFor(spec, d, i) {
+// Só o amarelo do relatório e tons de preto e cinza: uma categoria sem cor no .pbix fica com o primeiro desses que o
+// gráfico ainda não usa.
+const SHADES = [YELLOW, "#000000", "#333333", "#666666", "#999999", "#808080", "#4D4D4D", "#B3B3B3", "#1A1A1A", "#CCCCCC", "#E6E6E6"];
+const DARK = new Set(["#000000", "#333333", "#4D4D4D", "#666666", "#1A1A1A", "#808080"]);
+function colorFor(spec, d) {
   for (const [lit, color] of spec.colors || []) if (litKey(lit) === d.key) return color;
-  return spec.type === "pie" || spec.type === "donut" || spec.type === "treemap" ? DATA_COLORS[i % DATA_COLORS.length] : YELLOW;
+  return YELLOW;
+}
+function colorsFor(spec, data) {
+  const own = data.map((d) => { for (const [lit, color] of spec.colors || []) if (litKey(lit) === d.key) return color; return null; });
+  const used = new Set(own.filter(Boolean));
+  let k = 0;
+  return own.map((c) => {
+    if (c) return c;
+    while (k < SHADES.length - 1 && used.has(SHADES[k])) k++;
+    const next = SHADES[k];
+    used.add(next);
+    return next;
+  });
 }
 
 // Pizza e rosca: começam às 12 horas, no sentido do relógio, com o rótulo de fora "categoria valor (percentual)".
@@ -324,10 +347,11 @@ function pie(spec, data, w, h) {
   let a0 = 0;
   let paths = "";
   const marks = [];
+  const fills = colorsFor(spec, data);
   data.forEach((d, i) => {
     const sweep = (d.value / total) * Math.PI * 2;
     const a1 = a0 + sweep;
-    const color = colorFor(spec, d, i);
+    const color = fills[i];
     const tip = escX(texts[i]);
     if (sweep >= Math.PI * 2 - 1e-9) {
       paths += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="${color === "#FFFFFF" ? "#E6E6E6" : "#fff"}" stroke-width="1"><title>${tip}</title></circle>`;
@@ -408,7 +432,7 @@ function columns(spec, data, w, h) {
   const slot = (w - left - 6) / data.length;
   const y = (v) => 14 + ph * (1 - v / top);
   let s = "";
-  for (const v of t) s += `<line x1="${left}" x2="${w - 4}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e6e6"/><text x="${left - 5}" y="${y(v) + 3.5}" text-anchor="end" fill="#605E5C" style="${LABEL}">${axisText(v, top)}</text>`;
+  for (const v of t) s += `<line x1="${left}" x2="${w - 4}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e6e6"/><text x="${left - 5}" y="${y(v) + 3.5}" text-anchor="end" fill="#606060" style="${LABEL}">${axisText(v, top)}</text>`;
   const bw = Math.min(slot * 0.72, slot - 2);
   data.forEach((d, i) => {
     const x = left + slot * i + (slot - bw) / 2;
@@ -417,8 +441,8 @@ function columns(spec, data, w, h) {
     if (textWidth(fmtInt(d.value), 10.67) <= slot) s += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y(d.value) - 3).toFixed(1)}" text-anchor="middle" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
     const cx = x + bw / 2, cy = y(0) + 12;
     s += rotate
-      ? `<text transform="translate(${cx.toFixed(1)},${(cy - 4).toFixed(1)}) rotate(-45)" text-anchor="end" fill="#605E5C" style="${LABEL}">${escX(clip(cat, 10.67, bottom * 1.35))}</text>`
-      : wrapped[i].map((line, k) => `<text x="${cx.toFixed(1)}" y="${(cy + 12 * k).toFixed(1)}" text-anchor="middle" fill="#605E5C" style="${LABEL}">${escX(clip(line, 10.67, slot))}</text>`).join("");
+      ? `<text transform="translate(${cx.toFixed(1)},${(cy - 4).toFixed(1)}) rotate(-45)" text-anchor="end" fill="#606060" style="${LABEL}">${escX(clip(cat, 10.67, bottom * 1.35))}</text>`
+      : wrapped[i].map((line, k) => `<text x="${cx.toFixed(1)}" y="${(cy + 12 * k).toFixed(1)}" text-anchor="middle" fill="#606060" style="${LABEL}">${escX(clip(line, 10.67, slot))}</text>`).join("");
   });
   return s;
 }
@@ -435,7 +459,7 @@ function bars(spec, data, w, h) {
   data.forEach((d, i) => {
     const y = 3 + rowH * i + (rowH - bh) / 2, bw = Math.max(1, (pw * d.value) / max);
     const cat = catText(d.cat);
-    s += `<text x="${(left - 6).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" text-anchor="end" fill="#605E5C" style="${LABEL}">${escX(clip(cat, 10.67, left - 8))}</text>`;
+    s += `<text x="${(left - 6).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" text-anchor="end" fill="#606060" style="${LABEL}">${escX(clip(cat, 10.67, left - 8))}</text>`;
     s += `<rect x="${left.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${colorFor({ ...spec, type: "bars" }, d, i)}"><title>${escX(cat)}: ${fmtInt(d.value)}</title></rect>`;
     if (rowH >= 9) s += `<text x="${(left + bw + 4).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
   });
@@ -450,7 +474,7 @@ function bar(spec, data, w, h) {
   const left = 8, right = w - 14, y0 = 10, y1 = h - 22;
   const x = (val) => left + (right - left) * (val / top);
   let s = "";
-  for (const tv of t) s += `<line x1="${x(tv)}" x2="${x(tv)}" y1="${y0}" y2="${y1}" stroke="#e6e6e6"/><text x="${x(tv)}" y="${y1 + 14}" text-anchor="middle" fill="#605E5C" style="${LABEL}">${fmtInt(tv)}</text>`;
+  for (const tv of t) s += `<line x1="${x(tv)}" x2="${x(tv)}" y1="${y0}" y2="${y1}" stroke="#e6e6e6"/><text x="${x(tv)}" y="${y1 + 14}" text-anchor="middle" fill="#606060" style="${LABEL}">${fmtInt(tv)}</text>`;
   if (!data.length) return s;
   const bh = (y1 - y0) * 0.62, by = y0 + (y1 - y0 - bh) / 2;
   s += `<rect x="${left}" y="${by}" width="${Math.max(0, x(v) - left).toFixed(1)}" height="${bh}" fill="${YELLOW}"><title>Length: ${fmtInt(v)}</title></rect>`;
@@ -460,6 +484,7 @@ function bar(spec, data, w, h) {
 
 // Treemap "squarified": retângulos o mais perto possível de quadrados, o maior no canto de cima à esquerda.
 function treemap(spec, data, w, h) {
+  const fills = colorsFor(spec, data);
   const total = data.reduce((s, d) => s + d.value, 0);
   if (!total) return "";
   const items = data.map((d, i) => ({ d, i, area: (d.value / total) * w * h }));
@@ -490,8 +515,8 @@ function treemap(spec, data, w, h) {
   if (row.length) layout(row);
   let s = "";
   for (const r of rects) {
-    const fill = colorFor(spec, r.d, r.i);
-    const ink = ["#000000", "#333333", "#666666", "#12239E", "#6B007B", "#744EC2"].includes(fill.toUpperCase()) ? "#FFFFFF" : BLACK;
+    const fill = fills[r.i];
+    const ink = DARK.has(fill.toUpperCase()) ? "#FFFFFF" : BLACK;
     s += `<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" fill="${fill}" stroke="#fff" stroke-width="1"><title>${escX(catText(r.d.cat))}: ${fmtInt(r.d.value)}</title></rect>`;
     if (r.w > 16 && r.h > 14) s += `<text x="${(r.x + 4).toFixed(1)}" y="${(r.y + 13).toFixed(1)}" fill="${ink}" style="${LABEL}">${escX(clip(catText(r.d.cat), 10.67, r.w - 6))}</text>`;
     if (r.w > 16 && r.h > 28) s += `<text x="${(r.x + 4).toFixed(1)}" y="${(r.y + 26).toFixed(1)}" fill="${ink}" style="${LABEL}">${escX(clip(fmtInt(r.d.value), 10.67, r.w - 6))}</text>`;
@@ -511,7 +536,7 @@ function funnel(spec, data, w, h) {
   data.forEach((d, i) => {
     const bw = Math.max(2, (pw * d.value) / max);
     const x = left + (pw - bw) / 2, y = 3 + rowH * i, bh = rowH * 0.8;
-    s += `<text x="${left - 6}" y="${(y + bh / 2 + px / 3).toFixed(1)}" text-anchor="end" fill="#605E5C" style="font-family:'Segoe UI',sans-serif;font-size:${px}px">${escX(clip(catText(d.cat), px, left - 8))}</text>`;
+    s += `<text x="${left - 6}" y="${(y + bh / 2 + px / 3).toFixed(1)}" text-anchor="end" fill="#606060" style="font-family:'Segoe UI',sans-serif;font-size:${px}px">${escX(clip(catText(d.cat), px, left - 8))}</text>`;
     s += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${colorFor({ ...spec, type: "funnel" }, d, i)}"><title>${escX(catText(d.cat))}: ${fmtInt(d.value)}</title></rect>`;
     if (bh >= 9) s += `<text x="${(left + pw / 2).toFixed(1)}" y="${(y + bh / 2 + 3.5).toFixed(1)}" text-anchor="middle" fill="${BLACK}" style="${LABEL}">${fmtInt(d.value)}</text>`;
   });
@@ -526,7 +551,7 @@ function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
   const data = aggregate(table, vis, pick);
   const spec = { ...e, labels: e.labels };
   let body = DRAW[e.type](spec, data, w, h);
-  if (!body && !vis.measure) body = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#605E5C" style="${LABEL}">Sem valores</text>`;
+  if (!body && !vis.measure) body = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#606060" style="${LABEL}">Sem valores</text>`;
   return {
     title: e.title, type: e.type, col: e.col, own: e.own, changed: e.changed, data,
     svg: `<svg class="pbi-plot" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escX(e.title)}">${body}</svg>`
@@ -534,7 +559,7 @@ function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
 }
 
 const api = { VISUALS, FIELDS, TYPES, TITLE_H, theme, modelValue, effective, filterText, aggregate, compare, totals, kpis,
-  valuesOf, filterTable, ofKind, dateRange, monthLabel, visual, fmtInt };
+  valuesOf, filterTable, ofKind, ofFiles, dateRange, monthLabel, visual, fmtInt };
 root.CBA_DASH = api;
 if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

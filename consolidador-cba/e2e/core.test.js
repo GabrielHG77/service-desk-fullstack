@@ -244,6 +244,16 @@ test("painel: cada aba só com as linhas dela; nas listas BoQ o Total Length é 
   assert.strictEqual(len("sap"), 2, "SAP: MOD_LEN × KWMENG ÷ 1000, sem as listas");
 });
 
+test("painel: só os arquivos marcados na aba, e só amarelo, preto e cinza", () => {
+  const t = { cols: ["Arquivo Origem", "Order Quantity", "AT_MCP2_PIT_M"],
+    rows: [["a.xlsx", 1, "60"], ["b.xlsx", 2, "90"], ["A.XLSX", 3, "72"], ["c.xlsx", 4, "45"]] };
+  assert.deepStrictEqual(DASH.ofFiles(t, ["a.xlsx", "b.xlsx"]).rows.map((r) => r[1]), [1, 2, 3]);
+  assert.strictEqual(DASH.ofFiles(t, null), t);
+  const svg = DASH.VISUALS.map((v) => DASH.visual(t, v, { col: "AT_MCP2_PIT_M", blank: true }).svg).join("");
+  const colors = new Set((svg.match(/fill="#[0-9A-Fa-f]{6}"/g) || []).map((f) => f.slice(6, 13).toUpperCase()));
+  for (const c of colors) assert.ok(c === "#FFDD00" || c === "#FFFFFF" || /^#([0-9A-F]{2})\1\1$/.test(c), "cor fora do amarelo/cinza: " + c);
+});
+
 test("painel: filtros de período, arquivo e SOrg., e o intervalo de datas", () => {
   const t = { cols: ["Order Quantity", "Created On", "Arquivo Origem", "SOrg."],
     rows: [[2, 46200, "jun.xlsx", "BR10"], [3, "05/07/2026", "jul.xlsx", "BR10"], [1, 46201, "jun.xlsx", "BR20"]] };

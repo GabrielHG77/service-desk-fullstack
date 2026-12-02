@@ -83,6 +83,23 @@ algum arquivo foi alterado, entrou ou saiu. Se sim, relê só os que mudaram, at
 e avisa embaixo ("A pasta mudou…"). Ele não grava sozinho: o Gravar continua sendo seu. O arquivo temporário que o
 Excel cria enquanto um arquivo está aberto (`~$…`) não conta.
 
+**Excluir** (botão direito numa célula da tabela): o valor da célula, a linha (o item) ou a coluna; com a tabela
+filtrada, também todas as linhas que ela mostra. No cabeçalho, botão direito exclui a coluna. Sai dos arquivos de
+origem e da planilha da aba:
+
+- Arquivos do SAP: cada característica é uma linha da aba Data, então a célula apaga a linha daquela característica do
+  item, a linha apaga todas as linhas do item, e a coluna apaga a característica de todos os itens. Created On, SOrg.,
+  Material e Order Quantity, quando são colunas da aba, ficam em branco (ou a coluna sai).
+- Listas BoQ: na aba que o app lê, a linha apaga as linhas da posição (SAP POS Number), a célula deixa em branco a
+  coluna da lista de onde o valor vem, e a coluna sai da aba.
+- Na planilha: a linha do item sai, a célula fica em branco, a coluna sai. A coluna excluída também sai da lista de
+  colunas do processo (Ajustes).
+- O item que está em mais de um arquivo (as revisões de uma lista) sai de todos, senão voltaria na próxima leitura.
+- Sales Doc., Item e Arquivo Origem não se excluem sozinhas (dizem de qual item é a linha); nas listas, Created On,
+  SOrg. e Length também não (vêm do alto da aba ou são conta do app).
+- O app pergunta antes, dizendo os arquivos que mudam, e guarda uma cópia de cada um em
+  `%APPDATA%\ConsolidadorCBA\copias\<data e hora>`. Um arquivo aberto no Excel não é mudado: feche e exclua de novo.
+
 Atalhos: F5 atualiza, Ctrl+S grava na planilha, Ctrl+F busca, Ctrl+E exporta uma cópia, Ctrl+, abre os Ajustes.
 
 Claro ou escuro: **Ajustes > Aparência > Tema**. Automático segue o tema do Windows; Claro e Escuro valem sempre.

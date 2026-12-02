@@ -130,7 +130,10 @@
             <span>Filtrar</span>
           </button>
           <div class="filter-pop" id="filter-pop" role="dialog" aria-label="Filtrar por coluna" hidden>
-            <label class="filter-field">Coluna<select id="filter-col"></select></label>
+            <div class="filter-head">
+              <label class="filter-field">Coluna<select id="filter-col"></select></label>
+              <button class="btn small prominent" type="button" id="filter-ok">OK</button>
+            </div>
             <label class="filter-search">
               <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m12.4 12.4 4.3 4.3"/></svg>
               <input type="search" id="filter-search" placeholder="Buscar valor" autocomplete="off" spellcheck="false" aria-label="Buscar valor da coluna">
@@ -143,7 +146,6 @@
             <ul class="filter-values" id="filter-values" aria-label="Valores"></ul>
             <div class="filter-actions">
               <button class="btn small" type="button" id="filter-clear">Limpar esta coluna</button>
-              <button class="btn small prominent" type="button" id="filter-ok">OK</button>
             </div>
           </div>
         </div>
@@ -160,6 +162,8 @@
     </section>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <!-- Botão direito na tabela: excluir a célula, a linha ou a coluna, nos arquivos de origem e na planilha -->
+    <div class="menu ctx-menu" id="ctx-menu" role="menu" hidden></div>
   </main>
 </div>
 

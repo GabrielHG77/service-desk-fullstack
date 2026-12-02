@@ -44,14 +44,14 @@ type Config struct {
 	BoqColumns []string `json:"boqColumns"`
 	BoqExtras  bool     `json:"boqExtras"`
 	Repeated   string   `json:"repeated"`
-	Planilha   string   `json:"planilha"`   // the consolidated spreadsheet of the SAP files
+	Planilha   string   `json:"planilha"` // the consolidated spreadsheet of the SAP files
 	// The BoQ lists' own spreadsheet. Up to 1.9.1 both tabs wrote to Planilha; Juntas is whether the person wants the
 	// two together in one spreadsheet (nil: not asked yet).
 	BoqPlanilha string `json:"boqPlanilha"`
 	Juntas      *bool  `json:"juntas"`
-	Backup     *bool    `json:"backup"`     // copy the spreadsheet to .bak.xlsx before writing; nil = yes
-	Theme      string   `json:"theme"`      // "auto" (follows Windows), "light" or "dark"
-	AutoUpdate *bool    `json:"autoUpdate"` // keep the program up to date by itself (update.go); nil = yes
+	Backup      *bool  `json:"backup"`     // copy the spreadsheet to .bak.xlsx before writing; nil = yes
+	Theme       string `json:"theme"`      // "auto" (follows Windows), "light" or "dark"
+	AutoUpdate  *bool  `json:"autoUpdate"` // keep the program up to date by itself (update.go); nil = yes
 	// What each chart of the dashboard shows when the person picked another column or chart type (dash.js).
 	Visuals map[string]VisualPick `json:"visuals,omitempty"`
 }
@@ -142,7 +142,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.10.0"
+const version = "1.11.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -682,6 +682,46 @@ func (a *app) handler() http.Handler {
 		a.writing.Unlock()
 		if err != nil {
 			writeError(w, http.StatusConflict, readFailure(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	// Excluir (excluir.go): a cell, a row or a column, in the source files and in the tab's spreadsheet. The window
+	// sends the files by the ids the scan gave them.
+	mux.HandleFunc("POST /api/excluir", func(w http.ResponseWriter, r *http.Request) {
+		var req excluirReq
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "Pedido inválido.")
+			return
+		}
+		kind := kindOf(r)
+		req.Kind = kind
+		a.mu.Lock()
+		resolve := func(id string) (string, bool) { p, ok := a.files[id]; return p, ok }
+		ok := true
+		for i := range req.Items {
+			if req.Items[i].File, ok = resolve(req.Items[i].File); !ok {
+				break
+			}
+		}
+		for i := 0; ok && i < len(req.Files); i++ {
+			req.Files[i], ok = resolve(req.Files[i])
+		}
+		a.mu.Unlock()
+		if !ok {
+			writeError(w, http.StatusConflict, "A pasta mudou desde a última leitura. Atualize (F5) e exclua de novo.")
+			return
+		}
+		c := a.config()
+		req.Planilha = c.planilhaOf(kind)
+		keep := c.keepsBackup(req.Backup)
+		req.Backup = &keep
+		req.Copies = copiesDir(a.cfgPath)
+		a.writing.Lock()
+		res, err := excluir(req)
+		a.writing.Unlock()
+		if err != nil {
+			writeError(w, http.StatusConflict, "Não foi possível excluir: "+err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, res)

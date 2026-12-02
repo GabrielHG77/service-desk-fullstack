@@ -364,6 +364,27 @@ async function main() {
     check("diz qual aba leu em cada lista", read.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') &&
       read.includes('Lida a aba "BoQ": a aba protegida (com cadeado).'), read);
 
+    // Botão direito: excluir a linha do item 21382726/120 (a posição 120 da lista da Maxcam) sai do arquivo da lista,
+    // com uma cópia de antes; a tabela é lida de novo sem ele.
+    const maxcamFile = path.join(boqDir, "Maxcam_Sales_BoQ_List_R15_REV03.xlsm");
+    const i120 = await model(() => window.cbaModel.visibleRows().findIndex((r) => r["Sales Doc."] === 21382726 && r.Item === 120));
+    await page.click(`#grid tr[data-i="${i120}"] td[data-c="1"]`, { button: "right" });
+    await page.waitForSelector("#ctx-menu:not([hidden])");
+    const ctx = await page.textContent("#ctx-menu");
+    check("menu do botão direito", ctx.includes("Excluir o valor desta célula") && ctx.includes("Excluir a linha (item 21382726/120)") && ctx.includes("Excluir a coluna Item"), ctx);
+    check("a coluna Item não se exclui", await page.isDisabled('#ctx-menu [data-i="3"]'));
+    await page.click('#ctx-menu [data-i="2"]');
+    await page.waitForSelector("#confirm:not([hidden])");
+    check("pergunta antes, dizendo o arquivo", (await page.textContent("#confirm")).includes("Maxcam_Sales_BoQ_List_R15_REV03.xlsm"));
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#confirm-yes");
+    const tx = await toast();
+    await idle();
+    const left = XLSX.utils.sheet_to_json(XLSX.read(fs.readFileSync(maxcamFile)).Sheets["BoQ_Grouped_02072026 145339"], { header: 1 }).filter((r) => r[1] === 120).length;
+    check("a linha saiu do arquivo da lista", left === 0 && tx.includes("Excluído de Maxcam_Sales_BoQ_List_R15_REV03.xlsm"), [left, tx]);
+    check("cópia de antes", fs.readdirSync(path.join(tmp, "copias")).length === 1);
+    check("a tabela foi lida de novo sem o item", !(await model(() => window.cbaModel.result.rows.some((r) => r["Sales Doc."] === 21382726 && r.Item === 120))));
+
     // 8. Atualização do app: no desenvolvimento ela fica desligada (sem faixa); com uma versão nova baixada (simulada
     // aqui), a faixa aparece e Reiniciar agora pede ao programa para trocar. Depois de atualizar, um aviso.
     check("sem faixa de atualização quando não há versão nova", await page.isHidden("#update-bar"));

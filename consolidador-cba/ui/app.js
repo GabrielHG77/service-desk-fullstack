@@ -1611,7 +1611,9 @@ function Board(model, grid, pane, opts) {
     let h = `<div class="viz-head"><div><h2>Visualizações</h2><p>${esc(e.title)} · ${esc(typeName)}</p></div>` +
       `<button class="btn icon small" type="button" data-pane="close" aria-label="Fechar o painel Visualizações" title="Fechar (Esc)"><svg class="sym" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button></div>`;
     if (vis.measure) {
-      h += `<div class="viz-section"><p>Total Length soma a coluna calculada lenght do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000. Nas linhas das listas BoQ, a coluna Length: a soma da coluna Module Length (ML) da lista ÷ 1000, em metros. É uma medida: não tem coluna nem tipo de gráfico para escolher.</p></div>`;
+      h += `<div class="viz-section"><p>${model.kind === "boq"
+        ? "Total Length nas listas BoQ: a soma da coluna Length que o app grava no Excel das listas (a Module Length (ML) de cada posição ÷ 1000, em metros)."
+        : "Total Length nos arquivos do SAP: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000, linha por linha, somado. A coluna Length não entra."} É uma medida: não tem coluna nem tipo de gráfico para escolher.</p></div>`;
       pane.innerHTML = h;
       return;
     }

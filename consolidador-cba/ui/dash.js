@@ -161,10 +161,17 @@ function aggregate(table, vis, pick) {
   const get = (r, c) => (at.has(c) ? r[at.get(c)] : null);
   if (vis.measure === "lenght") {
     let sum = null;
+    // Cada aba com a sua conta (table.kind, de ofKind): nas listas BoQ só a soma da coluna Length que o app grava; no
+    // SAP só AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000. Sem aba (tabela inteira), cada linha pela sua origem.
+    const kind = table.kind;
     for (const r of table.rows) {
-      // Linha de uma lista BoQ: a coluna Length do app, em metros (a soma da coluna Module Length (ML) da lista ÷ 1000).
-      const boqLen = /boq/i.test(String(get(r, "Arquivo Origem") ?? "")) ? ptNum(get(r, "Length")) : null;
-      if (boqLen != null) { sum = (sum || 0) + boqLen; continue; }
+      const boqRow = kind ? kind === "boq" : /boq/i.test(String(get(r, "Arquivo Origem") ?? ""));
+      if (boqRow) {
+        const l = ptNum(get(r, "Length"));
+        if (l != null) sum = (sum || 0) + l;
+        if (kind) continue;
+        if (l != null) continue;
+      }
       const len = ptNum(modelValue("AT_MCP2_MOD_LEN_M", get(r, "AT_MCP2_MOD_LEN_M")));
       const q = modelValue("CC_VBAP_KWMENG", get(r, "CC_VBAP_KWMENG"));
       if (len == null || q == null) continue;
@@ -248,7 +255,7 @@ function ofFiles(table, names) {
 function ofKind(table, kind) {
   const i = table.cols.indexOf("Arquivo Origem");
   const boq = (r) => i >= 0 && /boq/i.test(String(r[i] ?? ""));
-  return { ...table, rows: table.rows.filter((r) => (kind === "boq" ? boq(r) : !boq(r))) };
+  return { ...table, kind, rows: table.rows.filter((r) => (kind === "boq" ? boq(r) : !boq(r))) };
 }
 
 // Os valores de uma coluna (para os filtros do Painel), e as linhas que passam nos filtros escolhidos:

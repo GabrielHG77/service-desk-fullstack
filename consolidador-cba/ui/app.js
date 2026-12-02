@@ -1339,9 +1339,11 @@ class LazyTable {
     const sample = res.rows.slice(0, 800);
     return res.cols.map((c) => {
       const code = !CBA.BASE_COLS.includes(c);
+      // Arquivo Origem: o nome inteiro do arquivo, de todas as linhas (os nomes das listas BoQ são longos).
+      const whole = c === "Arquivo Origem";
       let w = c.length * (code ? 7.4 : 7.1) + 40;
-      for (const r of sample) w = Math.max(w, CBA.displayValue(r, c, dec).length * 7.2 + 28);
-      return Math.round(Math.min(340, Math.max(76, w)));
+      for (const r of whole ? res.rows : sample) w = Math.max(w, CBA.displayValue(r, c, dec).length * (whole ? 7.6 : 7.2) + 28);
+      return Math.round(Math.min(whole ? 900 : 340, Math.max(76, w)));
     });
   }
 

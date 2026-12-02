@@ -355,6 +355,8 @@ async function main() {
     check("BoQ_Grouped: só ela, Order Date de cima e a posição 120 somada", JSON.stringify(maxcam) ===
       JSON.stringify(["10 | AT-RM8320-E2 | 1 | 02/07/2026 | 1626", "120 | AT-RM8811-E3 | 13 | 02/07/2026 | 484"]), maxcam);
     const read = await page.textContent("#issues-list");
+    const cut = await page.$$eval("#grid tbody td", (tds) => tds.filter((td) => /Sales_BoQ_List/.test(td.textContent) && td.scrollWidth > td.clientWidth).length);
+    check("Arquivo Origem com o nome inteiro do arquivo", cut === 0, cut);
     check("diz qual aba leu em cada lista", read.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') &&
       read.includes('Lida a aba "BoQ": a aba protegida (com cadeado).'), read);
 

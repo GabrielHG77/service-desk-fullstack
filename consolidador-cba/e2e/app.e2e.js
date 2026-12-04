@@ -309,6 +309,22 @@ async function main() {
     await page.keyboard.press("Escape");
     check("Painel fecha com Esc", await page.isHidden("#painel"));
 
+    // Ver no gráfico, na linha do Filtrar: escolhe os arquivos e o Painel abre só com eles.
+    await page.click("#chart-btn");
+    check("Ver no gráfico: os arquivos da tabela, todos marcados", (await page.textContent("#chart-count")).includes("2 de 2 marcados") &&
+      (await page.textContent("#chart-note")).includes("todos os arquivos"), await page.textContent("#chart-pop"));
+    await page.uncheck('#chart-values [data-file="EXPORT_20260924.xlsx"]');
+    check("desmarcar um arquivo", (await page.textContent("#chart-count")).includes("1 de 2 marcados"));
+    await page.screenshot({ path: path.join(tmp, "ver-no-grafico.png") });
+    await page.click("#chart-ok");
+    await page.waitForFunction(() => window.cbaModel.painel && window.cbaModel.painel.table && document.querySelector("#painel-sub").textContent.includes("escolhido"));
+    const csub = await page.textContent("#painel-sub");
+    check("Painel só com o arquivo escolhido", csub.includes("3 linhas") && csub.includes("1 arquivo escolhido em Ver no gráfico") && await page.isHidden("#chart-pop"), csub);
+    await page.selectOption("#f-file", "*all");
+    await page.waitForFunction(() => document.querySelector("#painel-sub").textContent.includes("4 linhas ·"));
+    check("volta para todos os arquivos da aba", !(await page.textContent("#painel-sub")).includes("escolhido"));
+    await page.keyboard.press("Escape");
+
     // 3. De volta às listas: a pasta reabre, e nada muda o que veio do SAP.
     await page.click('[data-kind="boq"]');
     await idle();

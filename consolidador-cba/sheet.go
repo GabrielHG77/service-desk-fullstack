@@ -269,6 +269,12 @@ func readPackage(pk *xlsxPackage, want string) (*sheetTable, error) {
 		return nil, fileProblem(fmt.Sprintf(`Não tem a aba "%s", e nenhuma outra aba tem as colunas Sales Doc., Item e Internal char no. Abas do arquivo: %s.`, want, list))
 	}
 
+	// A aba filtrada no Excel: as linhas que o filtro esconde são lidas como as outras (unfilter.go), com um aviso.
+	if f := pk.file(sheets[pick].part); f != nil {
+		if on, hidden := filteredSheet(f); on {
+			note = strings.TrimSpace(note + " " + filterNote(sheets[pick].name, hidden))
+		}
+	}
 	t := &sheetTable{strs: []string{}, nums: []float64{}, strIdx: map[string]int32{}, numIdx: map[float64]int32{},
 		sstCode: make([]int32, len(sst)), date1904: date1904, note: note}
 	for i := range t.sstCode {

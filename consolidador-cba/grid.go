@@ -22,6 +22,8 @@ type sheetGrid struct {
 	Reason string `json:"reason,omitempty"`
 	// The first rows of the other sheets, where the window looks for the Order Date when the sheet read has none.
 	Tops []gridTop `json:"tops,omitempty"`
+	// The sheet was filtered in Excel: its hidden rows are read like the others, and the window says so (unfilter.go).
+	Note string `json:"note,omitempty"`
 }
 
 type gridTop struct {
@@ -186,6 +188,9 @@ func readGrid(p, want string) (*sheetGrid, error) {
 	f := pk.file(sheets[pick].part)
 	if f == nil {
 		return g, nil
+	}
+	if on, hidden := filteredSheet(f); on {
+		g.Note = filterNote(g.Sheet, hidden)
 	}
 	err = eachRow(f, sst, maxGridRows, func(n int, row []rowCell) bool {
 		last := -1

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -41,6 +42,8 @@ type excluirResult struct {
 	Files    []string `json:"files"`    // names of the source files changed
 	Planilha int      `json:"planilha"` // rows or cells changed in the spreadsheet (1 for a column taken out)
 	Copies   string   `json:"copies"`   // the folder with the copies made before
+	// Files that were filtered: the filter was taken out (unfilter.go), one sentence each.
+	Unfiltered []string `json:"unfiltered,omitempty"`
 }
 
 // Columns no deletion touches: they say which item a row is.
@@ -151,14 +154,18 @@ func excluir(req excluirReq) (excluirResult, error) {
 				return out, fmt.Errorf("não foi possível guardar a cópia de %s: %w", filepath.Base(p), err)
 			}
 			var changed bool
+			var filtered []string
 			var err error
 			if req.Kind == "boq" {
-				changed, err = excluirBoq(p, one, byFile[p])
+				changed, filtered, err = excluirBoq(p, one, byFile[p])
 			} else {
-				changed, err = excluirSap(p, one, byFile[p])
+				changed, filtered, err = excluirSap(p, one, byFile[p])
 			}
 			if err != nil {
 				return out, fmt.Errorf("%s: %w", filepath.Base(p), err)
+			}
+			if note := unfilteredNote(p, filtered); changed && note != "" && !slices.Contains(out.Unfiltered, note) {
+				out.Unfiltered = append(out.Unfiltered, note)
 			}
 			if changed && !changedFiles[p] {
 				changedFiles[p] = true
@@ -172,9 +179,12 @@ func excluir(req excluirReq) (excluirResult, error) {
 			if copied[req.Planilha] && out.Planilha > 0 {
 				one.Backup = nil // the .bak of the spreadsheet only before the first change
 			}
-			n, err := excluirPlanilha(one)
+			n, note, err := excluirPlanilha(one)
 			if err != nil {
 				return out, fmt.Errorf("%s: %w", filepath.Base(req.Planilha), err)
+			}
+			if n > 0 && note != "" && !slices.Contains(out.Unfiltered, note) {
+				out.Unfiltered = append(out.Unfiltered, note)
 			}
 			out.Planilha += n
 		}
@@ -222,10 +232,10 @@ func sameItem(row []string, iDoc, iItem int, it excluirItem) bool {
 // cell is that row of the item, a column those rows of every item, and a row every row of the item. Created On,
 // SOrg., Order Quantity and Material are columns of their own: their cells are emptied (or, in an export without
 // them, the characteristics they come from are taken out).
-func excluirSap(p string, req excluirReq, items []excluirItem) (bool, error) {
-	f, err := excelize.OpenFile(p)
+func excluirSap(p string, req excluirReq, items []excluirItem) (bool, []string, error) {
+	f, filtered, err := openUnfiltered(p)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	defer f.Close()
 	sheet := ""
@@ -253,13 +263,13 @@ func excluirSap(p string, req excluirReq, items []excluirItem) (bool, error) {
 	}
 	if sheet != "" {
 		if err := look(sheet); err != nil {
-			return false, err
+			return false, filtered, err
 		}
 	}
 	if head < 0 {
 		for _, s := range f.GetSheetList() {
 			if err := look(s); err != nil {
-				return false, err
+				return false, filtered, err
 			}
 			if head >= 0 {
 				break
@@ -267,7 +277,7 @@ func excluirSap(p string, req excluirReq, items []excluirItem) (bool, error) {
 		}
 	}
 	if head < 0 {
-		return false, errors.New("não achei a aba com Sales Doc., Item e Internal char no.")
+		return false, filtered, errors.New("não achei a aba com Sales Doc., Item e Internal char no.")
 	}
 	iDoc, iItem, iChar := indexCanon(header, "Sales Doc."), indexCanon(header, "Item"), indexCanon(header, "Internal char no.")
 	col := canon(req.Column)
@@ -301,7 +311,7 @@ func excluirSap(p string, req excluirReq, items []excluirItem) (bool, error) {
 		}
 	}
 	if len(hits) == 0 {
-		return false, nil
+		return false, filtered, nil
 	}
 	if own >= 0 {
 		if req.What == "column" {
@@ -314,27 +324,27 @@ func excluirSap(p string, req excluirReq, items []excluirItem) (bool, error) {
 		err = removeRows(f, sheet, hits)
 	}
 	if err != nil {
-		return false, err
+		return false, filtered, err
 	}
-	return true, saveSwapped(f, p)
+	return true, filtered, saveSwapped(f, p)
 }
 
 // excluirBoq changes the sheet of a BoQ list that the app reads (the protected one, else BoQ_Grouped, else BoQ): a
 // row is every row of the SAP POS Number, a cell those rows' cells in the list's column, and a column that column.
-func excluirBoq(p string, req excluirReq, items []excluirItem) (bool, error) {
+func excluirBoq(p string, req excluirReq, items []excluirItem) (bool, []string, error) {
 	g, err := readGrid(p, "")
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
-	f, err := excelize.OpenFile(p)
+	f, filtered, err := openUnfiltered(p)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	defer f.Close()
 	sheet := g.Sheet
 	rows, err := f.GetRows(sheet, excelize.Options{RawCellValue: true})
 	if err != nil {
-		return false, err
+		return false, filtered, err
 	}
 	head, iPos := -1, -1
 	for i := 0; i < len(rows) && i < 40 && head < 0; i++ {
@@ -346,7 +356,7 @@ func excluirBoq(p string, req excluirReq, items []excluirItem) (bool, error) {
 		}
 	}
 	if head < 0 {
-		return false, errors.New(`não achei a coluna "SAP POS Number"`)
+		return false, filtered, errors.New(`não achei a coluna "SAP POS Number"`)
 	}
 	src := -1
 	if req.What != "row" {
@@ -358,15 +368,15 @@ func excluirBoq(p string, req excluirReq, items []excluirItem) (bool, error) {
 			}
 		}
 		if src < 0 {
-			return false, nil // the list does not have the column
+			return false, filtered, nil // the list does not have the column
 		}
 	}
 	if req.What == "column" {
 		name, _ := excelize.ColumnNumberToName(src + 1)
 		if err := f.RemoveCol(sheet, name); err != nil {
-			return false, err
+			return false, filtered, err
 		}
-		return true, saveSwapped(f, p)
+		return true, filtered, saveSwapped(f, p)
 	}
 	var hits []int
 	for i := head + 1; i < len(rows); i++ {
@@ -378,7 +388,7 @@ func excluirBoq(p string, req excluirReq, items []excluirItem) (bool, error) {
 		}
 	}
 	if len(hits) == 0 {
-		return false, nil
+		return false, filtered, nil
 	}
 	if req.What == "row" {
 		err = removeRows(f, sheet, hits)
@@ -386,35 +396,35 @@ func excluirBoq(p string, req excluirReq, items []excluirItem) (bool, error) {
 		err = clearCells(f, sheet, src, hits)
 	}
 	if err != nil {
-		return false, err
+		return false, filtered, err
 	}
-	return true, saveSwapped(f, p)
+	return true, filtered, saveSwapped(f, p)
 }
 
 // excluirPlanilha does the same in the consolidated spreadsheet: the item's rows, its cell in the column, or the
 // column.
-func excluirPlanilha(req excluirReq) (int, error) {
-	f, _, err := openForWriting(req.Planilha, req.Backup != nil && *req.Backup)
+func excluirPlanilha(req excluirReq) (int, string, error) {
+	f, _, unfiltered, err := openForWriting(req.Planilha, req.Backup != nil && *req.Backup)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer f.Close()
 	lay, err := findData(f)
 	if err != nil || lay == nil {
-		return 0, err
+		return 0, unfiltered, err
 	}
 	iDoc, iItem, iFile := indexCanon(lay.header, "Sales Doc."), indexCanon(lay.header, "Item"), indexCanon(lay.header, "Arquivo Origem")
 	col := -1
 	if req.What != "row" {
 		if col = indexCanon(lay.header, req.Column); col < 0 {
-			return 0, nil
+			return 0, unfiltered, nil
 		}
 	}
 	n := 0
 	if req.What == "column" {
 		name, _ := excelize.ColumnNumberToName(col + 1)
 		if err := f.RemoveCol(lay.sheet, name); err != nil {
-			return 0, err
+			return 0, unfiltered, err
 		}
 		n = 1
 	} else {
@@ -430,7 +440,7 @@ func excluirPlanilha(req excluirReq) (int, error) {
 			}
 		}
 		if len(hits) == 0 {
-			return 0, nil
+			return 0, unfiltered, nil
 		}
 		if req.What == "row" {
 			err = removeRows(f, lay.sheet, hits)
@@ -438,11 +448,11 @@ func excluirPlanilha(req excluirReq) (int, error) {
 			err = clearCells(f, lay.sheet, col, hits)
 		}
 		if err != nil {
-			return 0, err
+			return 0, unfiltered, err
 		}
 		n = len(hits)
 	}
-	return n, saveSwapped(f, req.Planilha)
+	return n, unfiltered, saveSwapped(f, req.Planilha)
 }
 
 // copiesDir is a new folder for the copies of one deletion, beside the settings.

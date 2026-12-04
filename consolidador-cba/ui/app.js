@@ -156,7 +156,7 @@ class NativeBridge {
   // A aba inteira, linha por linha (grid.go), para as listas BoQ; ou o problema do arquivo.
   async grid(id, sheet) {
     const r = await this.json("GET", `/api/grid?id=${encodeURIComponent(id)}&sheet=${encodeURIComponent(sheet)}`);
-    return r.problem ? { error: r.problem } : { grid: r };
+    return r.problem ? { error: r.problem } : { grid: r, note: r.note || null };
   }
   // A aba já lida pelo programa, só com as colunas que a consolidação usa (ver sheet.go); ou o problema do arquivo.
   async sheet(id, sheet) {
@@ -668,7 +668,7 @@ class AppModel {
     }
     await this.refresh(); // os arquivos mudaram: só eles são lidos de novo
     const parts = [out.files.length ? `de ${out.files.length > 3 ? plural(out.files.length, "arquivo", "arquivos") : out.files.join(", ")}` : "", out.planilha ? "da planilha" : ""].filter(Boolean).join(" e ");
-    this.notify(`Excluído ${parts || "(nada mudou nos arquivos)"}.${out.copies ? ` A cópia de antes está em ${out.copies}.` : ""}`, "ok");
+    this.notify(`Excluído ${parts || "(nada mudou nos arquivos)"}.${(out.unfiltered || []).map((x) => " " + x).join("")}${out.copies ? ` A cópia de antes está em ${out.copies}.` : ""}`, "ok");
   }
 
   async applyUpdate() {
@@ -941,11 +941,12 @@ class AppModel {
     }
   }
 
-  // Painel: os gráficos com a planilha como está, com filtros. Nada é gravado.
-  async openPainel() {
+  // Painel: os gráficos com a planilha como está, com filtros. Nada é gravado. preset: os filtros com que abre
+  // (Ver no gráfico: { files: [nomes] }, só esses arquivos); sem preset, ficam os de antes.
+  async openPainel(preset) {
     const pl = this.planilha;
     if (!pl || pl.error || !pl.exists) return;
-    const filters = (this.painel && this.painel.filters) || {};
+    const filters = preset || (this.painel && this.painel.filters) || {};
     this.painel = { loading: true, filters, table: this.painel && this.painel.table };
     try {
       const table = await this.native.painel(this.kind);
@@ -987,7 +988,9 @@ class AppModel {
     return `A tabela ${pl.query} da aba ${pl.sheet} é preenchida por uma consulta do Power Query. Se o app gravar nela e a consulta for atualizada no Excel, uma desfaz a outra.` +
       "\n\nPor isso o app desliga a tabela da consulta: a consulta continua na pasta de trabalho, mas não escreve mais nessa aba, e os dados dela passam a ser mantidos pelo app.";
   }
-  unlinkedNote(out) { return out.unlinked ? ` A tabela ${out.unlinked} foi desligada da consulta do Power Query.` : ""; }
+  unlinkedNote(out) {
+    return (out.unlinked ? ` A tabela ${out.unlinked} foi desligada da consulta do Power Query.` : "") + (out.unfiltered ? " " + out.unfiltered : "");
+  }
 
   // Os arquivos marcados, ou todos (por exemplo depois de pôr colunas novas na lista, para preencher os itens já gravados).
   askRegravar() {
@@ -1914,6 +1917,88 @@ function TableBar(model) {
   ColumnFilter(model);
 }
 
+// Ver no gráfico, ao lado do Filtrar: escolhe os arquivos e abre o Painel só com eles. Começa marcado com os arquivos
+// das linhas selecionadas na tabela; sem seleção, os das linhas filtradas; sem filtro, os marcados na barra lateral.
+function ChartPick(model, lazy) {
+  const wrap = $("chart-pick"), btn = $("chart-btn"), pop = $("chart-pop"), search = $("chart-search"), list = $("chart-values");
+  let files = [], kept = new Set(), query = "";
+  const fit = () => { if (!pop.hidden) pop.style.maxHeight = Math.max(220, window.innerHeight - pop.getBoundingClientRect().top - 12) + "px"; };
+  window.addEventListener("resize", fit);
+  const nameOf = (r) => String(r["Arquivo Origem"] ?? "");
+  // Os arquivos da tabela desta aba, com quantas linhas cada um tem.
+  function collect() {
+    const res = model.result, count = new Map();
+    if (res) for (const r of res.rows) { const n = nameOf(r); if (n) count.set(n, (count.get(n) || 0) + 1); }
+    files = [...count.entries()].sort((a, b) => collator.compare(a[0], b[0]));
+  }
+  function preset() {
+    const sel = lazy.selected().rows;
+    if (sel.length) return [new Set(sel.map(nameOf)), `os arquivos das ${plural(sel.length, "linha selecionada", "linhas selecionadas")} na tabela`];
+    if (model.isFiltered()) return [new Set(model.visibleRows().map(nameOf)), "os arquivos das linhas filtradas"];
+    if (!model.isAll()) {
+      const marked = new Set(model.selection);
+      return [new Set(model.result.rows.filter((r) => marked.has(r.file)).map(nameOf)), "os arquivos marcados na barra lateral"];
+    }
+    return [new Set(files.map(([n]) => n)), "todos os arquivos da tabela"];
+  }
+  let why = "";
+  function draw() {
+    const q = fold(query.trim());
+    const shown = files.filter(([n]) => !q || fold(n).includes(q));
+    list.innerHTML = shown.length
+      ? shown.map(([n, k]) => `<li><label><input type="checkbox" data-file="${esc(n)}"${kept.has(n) ? " checked" : ""}>` +
+        `<span class="v" title="${esc(n)}">${esc(n)}</span><span class="n">${plural(k, "linha", "linhas")}</span></label></li>`).join("")
+      : `<li class="note">${files.length ? "Nenhum arquivo com esse texto." : "A tabela não tem arquivos."}</li>`;
+    const on = files.filter(([n]) => kept.has(n)).length;
+    $("chart-count").textContent = `${fmtInt(on)} de ${fmtInt(files.length)} marcados`;
+    $("chart-all").textContent = q ? "Marcar os que aparecem" : "Marcar todos";
+    $("chart-none").textContent = q ? "Desmarcar os que aparecem" : "Desmarcar todos";
+    $("chart-ok").disabled = !on;
+    $("chart-note").textContent = `Começou com ${why}. O Painel mostra a planilha: um arquivo que ainda não foi gravado aparece depois de Gravar.`;
+  }
+  const show = (open) => {
+    pop.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    $("filter-pop").hidden = true; // um de cada vez
+    $("filter-btn").setAttribute("aria-expanded", "false");
+    collect();
+    [kept, why] = preset();
+    query = ""; search.value = "";
+    draw(); fit(); search.focus();
+  };
+  const visible = () => [...list.querySelectorAll("input[data-file]")].map((x) => x.dataset.file);
+  btn.addEventListener("click", (ev) => { ev.stopPropagation(); show(pop.hidden); });
+  $("filter-btn").addEventListener("click", () => { if (!pop.hidden) show(false); });
+  pop.addEventListener("click", (ev) => ev.stopPropagation());
+  document.addEventListener("click", () => { if (!pop.hidden) show(false); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !pop.hidden) { show(false); btn.focus(); } });
+  let typing;
+  search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { query = search.value; draw(); }, 100); });
+  list.addEventListener("change", (ev) => {
+    const box = ev.target.closest("[data-file]");
+    if (!box) return;
+    if (box.checked) kept.add(box.dataset.file); else kept.delete(box.dataset.file);
+    draw();
+  });
+  $("chart-all").addEventListener("click", () => { for (const n of visible()) kept.add(n); draw(); });
+  $("chart-none").addEventListener("click", () => { for (const n of visible()) kept.delete(n); draw(); });
+  $("chart-ok").addEventListener("click", () => {
+    const pick = files.map(([n]) => n).filter((n) => kept.has(n));
+    if (!pick.length) return;
+    show(false);
+    model.openPainel({ files: pick });
+  });
+  model.observe(["result", "planilha", "mode", "busy"], () => {
+    const pl = model.planilha;
+    wrap.hidden = !model.result || !model.result.rows.length;
+    btn.disabled = !pl || !!pl.error || !pl.exists || model.busy;
+    btn.title = btn.disabled && !model.busy ? "Escolha a planilha desta aba para ver os gráficos"
+      : "Abrir o Painel com os gráficos só dos arquivos que você escolher";
+    if (btn.disabled && !pop.hidden) show(false);
+  });
+}
+
 // Com Filtrar ou a busca ativos: Excluir as N linhas filtradas, ao lado do Filtrar.
 function FilteredDelete(model) {
   const b = $("filtered-delete");
@@ -2248,22 +2333,35 @@ function PainelView(model) {
       return;
     }
     if (!p.table) return;
-    if (!table || p.table !== table.src) {
-      table = CBA_DASH.ofFiles(CBA_DASH.ofKind(p.table, model.kind), model.chartFiles()); // só os Excel lidos nesta aba
+    // Os arquivos: os escolhidos em Ver no gráfico ou, sem escolha, os Excel lidos (marcados) nesta aba.
+    const scope = f.files || model.chartFiles();
+    const scopeKey = scope ? scope.join("\n") : null;
+    if (!table || p.table !== table.src || table.scope !== scopeKey) {
+      const mine = CBA_DASH.ofKind(p.table, model.kind);
+      table = CBA_DASH.ofFiles(mine, scope);
       table.src = p.table;
+      table.scope = scopeKey;
+      const inSheet = new Set(CBA_DASH.valuesOf(mine, "Arquivo Origem").map((x) => String(x).toLowerCase()));
+      table.missing = f.files ? f.files.filter((x) => !inSheet.has(String(x).toLowerCase())) : [];
       options = { months: CBA_DASH.valuesOf(table, "Created On"), files: CBA_DASH.valuesOf(table, "Arquivo Origem"), sorgs: CBA_DASH.valuesOf(table, "SOrg.") };
     }
     $("f-month").innerHTML = opt("", options.months.length > 1 ? `Todos (${CBA_DASH.monthLabel(options.months[0])} – ${CBA_DASH.monthLabel(options.months[options.months.length - 1])})` : "Todos", f.month || "") +
       options.months.map((m) => opt(m, CBA_DASH.monthLabel(m), f.month)).join("");
-    $("f-file").innerHTML = opt("", `Todos (${plural(options.files.length, "arquivo", "arquivos")})`, f.file || "") + options.files.map((x) => opt(x, x, f.file)).join("");
+    $("f-file").innerHTML = (f.files
+      ? opt("", `Os escolhidos em Ver no gráfico (${plural(options.files.length, "arquivo", "arquivos")})`, f.file || "")
+      : opt("", `Todos (${plural(options.files.length, "arquivo", "arquivos")})`, f.file || "")) +
+      options.files.map((x) => opt(x, x, f.file)).join("") +
+      (f.files ? opt("*all", "Todos os arquivos da aba", "") : "");
     $("f-sorg").innerHTML = opt("", "Todas", f.sorg || "") + options.sorgs.map((x) => opt(x, x, f.sorg)).join("");
-    $("f-clear").hidden = !(f.month || f.file || f.sorg);
+    $("f-clear").hidden = !(f.month || f.file || f.sorg || f.files);
     filtered = CBA_DASH.filterTable(table, f);
     const pl = model.planilha;
     const range = CBA_DASH.dateRange(filtered);
     $("painel-sub").textContent = [`${table.sheet ? `Aba ${table.sheet} de ` : ""}${pl ? baseName(pl.path) : "a planilha"}`,
       plural(filtered.rows.length, "linha", "linhas") + (filtered.rows.length !== table.rows.length ? ` de ${fmtInt(table.rows.length)}` : ""),
-      model.chartFiles() ? `${plural(model.chartFiles().length, "arquivo marcado", "arquivos marcados")} na aba ${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}` : "",
+      f.files ? `${plural(f.files.length, "arquivo escolhido", "arquivos escolhidos")} em Ver no gráfico` +
+        (table.missing.length ? ` (${table.missing.length === 1 ? "1 ainda não está" : `${table.missing.length} ainda não estão`} na planilha: grave para ver)` : "")
+      : model.chartFiles() ? `${plural(model.chartFiles().length, "arquivo marcado", "arquivos marcados")} na aba ${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}` : "",
       range ? `Created On de ${range[0]} a ${range[1]}` : "", "clique num gráfico para escolher a coluna"].filter(Boolean).join(" · ");
     const k = CBA_DASH.kpis(filtered);
     const kpi = (label, v, hot, m) => `<div class="card total${hot ? " hot" : ""}"><div class="label">${label}</div><div class="values"><span class="now">${num(v, m)}</span></div></div>`;
@@ -2275,7 +2373,8 @@ function PainelView(model) {
   model.pdfs.painel = async () => {
     if (!filtered) return null;
     const f = (model.painel && model.painel.filters) || {};
-    const fl = [f.month && `Período ${CBA_DASH.monthLabel(f.month)}`, f.file && `Arquivo ${f.file}`, f.sorg && `SOrg. ${f.sorg}`].filter(Boolean).join(" · ");
+    const fl = [f.month && `Período ${CBA_DASH.monthLabel(f.month)}`, f.file ? `Arquivo ${f.file}` : f.files && `Arquivos ${f.files.join(", ")}`,
+      f.sorg && `SOrg. ${f.sorg}`].filter(Boolean).join(" · ");
     const kpis = [...$("painel-kpis").querySelectorAll(".total")].map((el) => [el.querySelector(".label").textContent, el.querySelector(".now").textContent]);
     return {
       name: `Painel_${model.kind === "boq" ? "BoQ" : "SAP"}_${today()}.pdf`,
@@ -2285,7 +2384,8 @@ function PainelView(model) {
   };
   $("painel-filters").addEventListener("change", (ev) => {
     const key = { "f-month": "month", "f-file": "file", "f-sorg": "sorg" }[ev.target.id];
-    if (key) model.setPainelFilters({ [key]: ev.target.value });
+    if (key === "file" && ev.target.value === "*all") model.setPainelFilters({ file: "", files: null }); // volta para todos os da aba
+    else if (key) model.setPainelFilters({ [key]: ev.target.value });
   });
   $("painel-filters").addEventListener("submit", (ev) => ev.preventDefault());
   $("f-clear").addEventListener("click", () => model.setPainelFilters(null));
@@ -2352,6 +2452,7 @@ function mount(model) {
   const lazy = new LazyTable(model);
   ContextMenu(model, lazy);
   FilteredDelete(model);
+  ChartPick(model, lazy);
   SettingsSheet(model);
   PlanilhaCard(model);
   TableBar(model);

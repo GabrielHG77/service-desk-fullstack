@@ -78,6 +78,12 @@ Em cima da tabela, **Filtrar** funciona como o filtro do Excel: escolha a coluna
 os que ficam (com quantas linhas cada um tem). Dá para filtrar várias colunas; cada filtro vira uma etiqueta ao lado
 do botão, que abre de novo com um clique ou sai no ×.
 
+Ao lado do Filtrar, **Ver no gráfico** lista os arquivos da tabela (com busca e quantas linhas cada um tem) e abre o
+**Painel** só com os que ficarem marcados. Começa marcado com os arquivos das linhas selecionadas na tabela; sem
+seleção, com os das linhas filtradas; sem filtro, com os marcados na barra lateral. No Painel, o filtro **Arquivo
+Origem** mostra os escolhidos e tem **Todos os arquivos da aba** para voltar. Como o Painel lê a planilha, um arquivo
+que ainda não foi gravado só aparece depois de Gravar (o subtítulo avisa).
+
 O app fica de olho na pasta aberta: a cada 20 segundos, e sempre que a janela volta para a frente, ele confere se
 algum arquivo foi alterado, entrou ou saiu. Se sim, relê só os que mudaram, atualiza a tabela e os "Novos para gravar"
 e avisa embaixo ("A pasta mudou…"). Ele não grava sozinho: o Gravar continua sendo seu. O arquivo temporário que o
@@ -291,6 +297,16 @@ pergunta sobre essa planilha.
 Na barra lateral, a caixinha de cada arquivo (ou Ctrl+clique, ou Shift+clique para um intervalo) marca mais de
 um; clicar no nome marca só ele; **Todos os arquivos** marca todos. A tabela, os cards, os avisos, o
 **Gravar N novos** e o **Regravar** valem para os arquivos marcados.
+
+### Arquivos e planilhas com filtro
+
+Um arquivo filtrado no Excel (Dados > Filtro, ou o filtro de uma tabela) esconde linhas. O app retira o filtro antes:
+
+- **Na leitura** (arquivos do SAP e listas BoQ): as linhas escondidas pelo filtro são lidas como as outras, e
+  **Erros e avisos** diz que a aba estava filtrada e quantas linhas o filtro escondia. O arquivo não é mudado.
+- **Ao gravar, regravar, organizar ou excluir** numa planilha ou arquivo filtrado: o filtro sai de verdade antes de
+  mudar o arquivo. As condições do filtro são apagadas (os botões de filtro do cabeçalho ficam) e as linhas que ele
+  escondia voltam a aparecer; o aviso do fim diz que o filtro foi retirado.
 
 ## Se der problema
 

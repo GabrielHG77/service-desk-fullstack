@@ -73,6 +73,8 @@ type gravarResult struct {
 	// ever changed: that is Regravar).
 	Completed int    `json:"completed"`
 	Unlinked  string `json:"unlinked"` // the Excel table cut loose from its Power Query query, if any
+	// The sentence for the window when the spreadsheet was filtered and the filter was taken out (unfilter.go).
+	Unfiltered string `json:"unfiltered,omitempty"`
 }
 
 type organizarReq struct {
@@ -82,17 +84,18 @@ type organizarReq struct {
 }
 
 type organizarResult struct {
-	Path     string   `json:"path"`
-	Sheet    string   `json:"sheet"`
-	Backup   string   `json:"backup"`
-	Rows     int      `json:"rows"`
-	Renamed  int      `json:"renamed"`
-	Added    []string `json:"added"`    // app columns the sheet did not have
-	Kept     []string `json:"kept"`     // columns the app does not know, now after the app's
-	Dropped  []string `json:"dropped"`  // the characteristics outside the list that were taken out, with their data
-	TopRows  int      `json:"topRows"`  // rows above the names that were removed
-	Formulas int      `json:"formulas"` // formulas turned into their values (their references would point elsewhere)
-	Unlinked string   `json:"unlinked"` // the Excel table cut loose from its Power Query query, if any
+	Path       string   `json:"path"`
+	Sheet      string   `json:"sheet"`
+	Backup     string   `json:"backup"`
+	Rows       int      `json:"rows"`
+	Renamed    int      `json:"renamed"`
+	Added      []string `json:"added"`    // app columns the sheet did not have
+	Kept       []string `json:"kept"`     // columns the app does not know, now after the app's
+	Dropped    []string `json:"dropped"`  // the characteristics outside the list that were taken out, with their data
+	TopRows    int      `json:"topRows"`  // rows above the names that were removed
+	Formulas   int      `json:"formulas"` // formulas turned into their values (their references would point elsewhere)
+	Unlinked   string   `json:"unlinked"` // the Excel table cut loose from its Power Query query, if any
+	Unfiltered string   `json:"unfiltered,omitempty"`
 }
 
 // ---------- names and keys ----------
@@ -438,10 +441,11 @@ func copyFile(from, to string) error {
 	return out.Close()
 }
 
-// openForWriting checks Excel is not holding the file, copies it to .bak.xlsx when backup is on, and opens it.
-func openForWriting(path string, backup bool) (*excelize.File, string, error) {
+// openForWriting checks Excel is not holding the file, copies it to .bak.xlsx when backup is on, and opens it with
+// the filters taken out (unfilter.go); the last value is the sentence for the window when it was filtered.
+func openForWriting(path string, backup bool) (*excelize.File, string, string, error) {
 	if w, err := os.OpenFile(path, os.O_RDWR, 0); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	} else {
 		w.Close()
 	}
@@ -449,14 +453,14 @@ func openForWriting(path string, backup bool) (*excelize.File, string, error) {
 	if backup {
 		copyPath = backupPath(path)
 		if err := copyFile(path, copyPath); err != nil {
-			return nil, "", fmt.Errorf("não foi possível fazer a cópia de segurança: %w", err)
+			return nil, "", "", fmt.Errorf("não foi possível fazer a cópia de segurança: %w", err)
 		}
 	}
-	f, err := excelize.OpenFile(path)
+	f, filtered, err := openUnfiltered(path)
 	if err != nil {
-		return nil, "", fmt.Errorf("não foi possível abrir %s: %w", filepath.Base(path), err)
+		return nil, "", "", fmt.Errorf("não foi possível abrir %s: %w", filepath.Base(path), err)
 	}
-	return f, copyPath, nil
+	return f, copyPath, unfilteredNote(path, filtered), nil
 }
 
 // saveBook writes the workbook to path. excelize's SaveAs refuses a path longer than 207 characters (a BoQ list with
@@ -631,11 +635,11 @@ func applyPlanilha(path string, req gravarReq, backup bool, dry *[]byte) (gravar
 	var f *excelize.File
 	var err error
 	if _, statErr := os.Stat(path); statErr == nil && dry != nil {
-		if f, err = excelize.OpenFile(path); err != nil {
+		if f, _, err = openUnfiltered(path); err != nil {
 			return res, fmt.Errorf("não foi possível abrir %s: %w", filepath.Base(path), err)
 		}
 	} else if statErr == nil {
-		if f, res.Backup, err = openForWriting(path, backup); err != nil {
+		if f, res.Backup, res.Unfiltered, err = openForWriting(path, backup); err != nil {
 			return res, err
 		}
 	} else {
@@ -859,12 +863,13 @@ func organizePlanilha(path string, req organizarReq, backup bool) (organizarResu
 	if len(req.Columns) == 0 || indexCanon(req.Columns, "Sales Doc.") < 0 || indexCanon(req.Columns, "Item") < 0 {
 		return res, errors.New("a lista de colunas precisa ter Sales Doc. e Item")
 	}
-	f, copyPath, err := openForWriting(path, backup)
+	f, copyPath, unfiltered, err := openForWriting(path, backup)
 	if err != nil {
 		return res, err
 	}
 	defer f.Close()
 	res.Backup = copyPath
+	res.Unfiltered = unfiltered
 	lay, err := findData(f)
 	if err != nil {
 		return res, err

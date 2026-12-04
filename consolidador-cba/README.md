@@ -220,7 +220,7 @@ Os arquivos do SAP e as listas BoQ gravam cada um na sua planilha, e o que é fe
 Conferir, Painel) é só daquela aba: os dados de uma não entram na outra sem você pedir. Mesmo com as duas juntas na mesma
 planilha, os gráficos do Conferir e do Painel de cada aba usam só as linhas dela (Arquivo Origem de uma Sales BoQ List
 nas listas, as outras no SAP): o Total Length das listas é a soma da coluna Length delas. E só os Excel marcados na barra
-lateral da aba entram nos gráficos. As cores são só o amarelo do relatório (#FFDD00) e tons de preto e cinza.
+lateral da aba entram nos gráficos. As cores são só o amarelo do relatório (#FFDD00), preto e três cinzas bem afastados; quando há mais categorias, as seguintes ganham texturas em preto e cinza (listras, pontos, xadrez), para nenhuma fatia ficar parecida com a vizinha.
 
 Se você escolher para uma aba a planilha que a outra já usa, o app pergunta: **Deseja adicionar os dados das 2
 operações juntos nessa planilha?** Sim: as duas gravam juntas, sem item duplicado (o SAP vale mais que a lista BoQ). Não:

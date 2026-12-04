@@ -310,22 +310,35 @@ const TITLE_H = 22;
 
 // Só o amarelo do relatório e tons de preto e cinza: uma categoria sem cor no .pbix fica com o primeiro desses que o
 // gráfico ainda não usa.
-const SHADES = [YELLOW, "#000000", "#333333", "#666666", "#999999", "#808080", "#4D4D4D", "#B3B3B3", "#1A1A1A", "#CCCCCC", "#E6E6E6"];
-const DARK = new Set(["#000000", "#333333", "#4D4D4D", "#666666", "#1A1A1A", "#808080"]);
+// Tons que dá para diferenciar: o amarelo, quatro cinzas bem afastados e, depois deles, texturas em preto e cinza
+// (listras, pontos, xadrez). Cada categoria que não é amarela recebe o próximo da lista, da maior para a menor.
+const SHADES = [YELLOW, "#000000", "#5A5A5A", "#A6A6A6", "#DCDCDC", "url(#PAT1)", "url(#PAT2)", "url(#PAT3)", "url(#PAT4)", "url(#PAT5)", "url(#PAT6)"];
+const RAMP = SHADES.slice(1);
+const DARK = new Set(["#000000", "#5A5A5A"]);
+// As texturas, com um id por gráfico (PAT vira p<n>- em visual()).
+const PATTERNS = [
+  ["PAT1", "#FFFFFF", '<path d="M-1,1 l2,-2 M0,6 l6,-6 M5,7 l2,-2" stroke="#000" stroke-width="1.4"/>'],
+  ["PAT2", "#A6A6A6", '<path d="M-1,5 l2,2 M0,0 l6,6 M5,-1 l2,2" stroke="#000" stroke-width="1.2"/>'],
+  ["PAT3", "#FFFFFF", '<circle cx="3" cy="3" r="1.4" fill="#000"/>'],
+  ["PAT4", "#DCDCDC", '<path d="M0,3 h6" stroke="#000" stroke-width="1.3"/>'],
+  ["PAT5", "#FFFFFF", '<path d="M3,0 v6 M0,3 h6" stroke="#5A5A5A" stroke-width="1.1"/>'],
+  ["PAT6", "#5A5A5A", '<circle cx="3" cy="3" r="1.4" fill="#FFF"/>']
+];
+let patternSeq = 0;
 function colorFor(spec, d) {
   for (const [lit, color] of spec.colors || []) if (litKey(lit) === d.key) return color;
   return YELLOW;
 }
 function colorsFor(spec, data) {
+  // O amarelo fica onde o .pbix põe (a categoria principal); as outras, na ordem do gráfico, recebem os tons bem
+  // afastados e depois as texturas, em vez dos cinzas parecidos do tema (#333, #666, #808080, #999).
   const own = data.map((d) => { for (const [lit, color] of spec.colors || []) if (litKey(lit) === d.key) return color; return null; });
-  const used = new Set(own.filter(Boolean));
+  const yellow = own.indexOf(YELLOW) >= 0 ? own.indexOf(YELLOW) : own.some((c) => c) ? -1 : 0;
   let k = 0;
-  return own.map((c) => {
-    if (c) return c;
-    while (k < SHADES.length - 1 && used.has(SHADES[k])) k++;
-    const next = SHADES[k];
-    used.add(next);
-    return next;
+  return own.map((c, i) => {
+    if (i === yellow) return YELLOW;
+    if (c === "#FFFFFF" && data.length === 1) return c; // a pizza branca do Power Drum Moto
+    return RAMP[k++ % RAMP.length];
   });
 }
 
@@ -376,7 +389,7 @@ function pie(spec, data, w, h) {
         const [x2, y2] = p(a1, inner), [x3, y3] = p(a0, inner);
         dpath += `L${x2.toFixed(2)},${y2.toFixed(2)}A${inner},${inner} 0 ${big} 0 ${x3.toFixed(2)},${y3.toFixed(2)}Z`;
       } else dpath += `L${cx},${cy}Z`;
-      paths += `<path d="${dpath}" fill="${color}" stroke="#fff" stroke-width="1"><title>${tip}</title></path>`;
+      paths += `<path d="${dpath}" fill="${color}" stroke="#fff" stroke-width="1.6"><title>${tip}</title></path>`;
     }
     const mid = a0 + sweep / 2;
     marks.push({ mid, text: texts[i], right: Math.sin(mid) >= 0 });
@@ -422,7 +435,7 @@ function slices(data, fills, tips, cx, cy, r, inner) {
         const [x2, y2] = p(a1, inner), [x3, y3] = p(a0, inner);
         dpath += `L${x2.toFixed(2)},${y2.toFixed(2)}A${inner},${inner} 0 ${big} 0 ${x3.toFixed(2)},${y3.toFixed(2)}Z`;
       } else dpath += `L${cx},${cy}Z`;
-      out += `<path d="${dpath}" fill="${color}" stroke="#fff" stroke-width="1"><title>${tip}</title></path>`;
+      out += `<path d="${dpath}" fill="${color}" stroke="#fff" stroke-width="1.6"><title>${tip}</title></path>`;
     }
     a0 = a1;
   });
@@ -451,7 +464,7 @@ function pieLegend(spec, data, w, h, total) {
   rows.forEach((d, i) => {
     const y = y0 + i * rowH;
     const value = `${fmtInt(d.value)} (${fmtPct(d.value / total, spec.pct)})`;
-    out += `<rect x="${lx.toFixed(1)}" y="${(y - 4.5).toFixed(1)}" width="9" height="9" rx="2" fill="${d.fill}" stroke="${d.fill === "#FFFFFF" ? "#BDBDBD" : "none"}"/>`;
+    out += `<rect x="${lx.toFixed(1)}" y="${(y - 4.5).toFixed(1)}" width="9" height="9" rx="2" fill="${d.fill}" stroke="#8C8C8C" stroke-width="0.6"/>`;
     const room = (showValue ? right - valueW - 8 : right) - (lx + 14);
     const label = showValue ? catText(d.cat) : `${catText(d.cat)} ${fmtPct(d.value / total, spec.pct)}`;
     out += `<text x="${(lx + 14).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" fill="${BLACK}" style="${LABEL}">${escX(clip(label, 10.67, room))}<title>${escX(tips[i])}</title></text>`;
@@ -583,7 +596,7 @@ function treemap(spec, data, w, h) {
   for (const r of rects) {
     const fill = fills[r.i];
     const ink = DARK.has(fill.toUpperCase()) ? "#FFFFFF" : BLACK;
-    s += `<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" fill="${fill}" stroke="#fff" stroke-width="1"><title>${escX(catText(r.d.cat))}: ${fmtInt(r.d.value)}</title></rect>`;
+    s += `<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" fill="${fill}" stroke="#fff" stroke-width="1.6"><title>${escX(catText(r.d.cat))}: ${fmtInt(r.d.value)}</title></rect>`;
     if (r.w > 16 && r.h > 14) s += `<text x="${(r.x + 4).toFixed(1)}" y="${(r.y + 13).toFixed(1)}" fill="${ink}" style="${LABEL}">${escX(clip(catText(r.d.cat), 10.67, r.w - 6))}</text>`;
     if (r.w > 16 && r.h > 28) s += `<text x="${(r.x + 4).toFixed(1)}" y="${(r.y + 26).toFixed(1)}" fill="${ink}" style="${LABEL}">${escX(clip(fmtInt(r.d.value), 10.67, r.w - 6))}</text>`;
   }
@@ -618,6 +631,13 @@ function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
   const spec = { ...e, labels: e.labels };
   let body = DRAW[e.type](spec, data, w, h);
   if (!body && !vis.measure) body = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#606060" style="${LABEL}">Sem valores</text>`;
+  if (body.includes("url(#PAT")) {
+    // As texturas que o gráfico usa, com ids só dele (vários gráficos na mesma página).
+    const id = "p" + (++patternSeq) + "-";
+    const defs = PATTERNS.filter(([pid]) => body.includes(`url(#${pid})`)).map(([pid, bg, ink]) =>
+      `<pattern id="${id}${pid}" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="${bg}"/>${ink}</pattern>`).join("");
+    body = `<defs>${defs}</defs>` + body.replace(/url\(#PAT/g, `url(#${id}PAT`);
+  }
   return {
     title: e.title, type: e.type, col: e.col, own: e.own, changed: e.changed, data,
     svg: `<svg class="pbi-plot" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escX(e.title)}">${body}</svg>`

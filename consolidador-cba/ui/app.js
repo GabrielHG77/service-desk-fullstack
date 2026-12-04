@@ -2207,7 +2207,7 @@ function ConferenciaView(model) {
     const t = tables(c);
     const changes = CBA_DASH.compare(t.before, t.after, model.settings.visuals || {}).filter((g) => g.changes.length);
     const kpis = [...$("dash-totals").querySelectorAll(".total")].map((el) => [el.querySelector(".label").textContent,
-      el.querySelector(".values").textContent.replace(/\s+/g, " ").trim()]);
+      el.querySelector(".now").textContent, `antes: ${el.querySelector(".was").textContent} · ${el.querySelector(".delta").textContent}`]);
     const body = [];
     for (const g of changes) for (const x of g.changes) {
       const cat = g.measure === "lenght" ? "Total" : x.cat == null ? "(Em branco)" : String(x.cat);

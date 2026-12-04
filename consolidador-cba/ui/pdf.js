@@ -118,23 +118,33 @@ async function board({ title, sub, kpis, grid, extra }) {
   let y = header(pdf, title, sub);
   if (kpis && kpis.length) {
     const gap = 8, kw = (W - 48 - gap * (kpis.length - 1)) / kpis.length;
-    kpis.forEach(([label, value], i) => {
+    const tallK = kpis.some((k) => k[2]);
+    kpis.forEach(([label, value, note], i) => {
       const x = 24 + i * (kw + gap);
       pdf.setFillColor(255, 255, 255);
       pdf.setDrawColor(...LINE);
       pdf.setLineWidth(0.6);
-      pdf.roundedRect(x, y, kw, 40, 4, 4, "FD");
-      if (i === 0) { pdf.setFillColor(...YELLOW); pdf.rect(x + 0.5, y + 37, kw - 1, 3, "F"); }
+      const kh = tallK ? 50 : 40;
+      pdf.roundedRect(x, y, kw, kh, 4, 4, "FD");
+      if (i === 0) { pdf.setFillColor(...YELLOW); pdf.rect(x + 0.5, y + kh - 3, kw - 1, 3, "F"); }
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(7.5);
       pdf.setTextColor(...GRAY);
       pdf.text(pdf.splitTextToSize(safe(label), kw - 16)[0], x + 8, y + 13);
       pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(13);
+      let size = 13;
+      pdf.setFontSize(size);
+      while (size > 8 && pdf.getTextWidth(safe(value)) > kw - 16) pdf.setFontSize(--size);
       pdf.setTextColor(...INK);
-      pdf.text(pdf.splitTextToSize(safe(value), kw - 16)[0], x + 8, y + 31);
+      pdf.text(safe(value), x + 8, y + 31);
+      if (note) {
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(7);
+        pdf.setTextColor(...GRAY);
+        pdf.text(pdf.splitTextToSize(safe(note), kw - 16)[0], x + 8, y + 42);
+      }
     });
-    y += 50;
+    y += kpis.some((k) => k[2]) ? 60 : 50;
   }
   const g = grid.getBoundingClientRect();
   const cards = [...grid.querySelectorAll(".pbi-card")].map((card) => ({ card, r: card.getBoundingClientRect() }));

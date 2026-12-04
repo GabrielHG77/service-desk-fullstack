@@ -349,6 +349,10 @@ function pie(spec, data, w, h) {
       r = Math.min(r, room / 0.6, sin > 1e-6 ? room / sin - 8 : Infinity);
     });
   }
+  // Muitas fatias, ou rótulos que só caberiam com o círculo bem pequeno: em vez dos rótulos amontoados em volta, o
+  // círculo à esquerda e uma legenda organizada à direita (cor, categoria, valor e percentual).
+  const full = h / 2 - 12;
+  if (labels && (data.length > 4 || r < full * 0.6)) return pieLegend(spec, data, w, h, total);
   r = Math.max(22, r);
   const inner = spec.type === "donut" ? r * 0.5 : 0;
   let a0 = 0;
@@ -399,6 +403,61 @@ function pie(spec, data, w, h) {
     }
   }
   return paths + lbl;
+}
+
+// As fatias de uma pizza ou rosca (começando às 12 horas, no sentido do relógio).
+function slices(data, fills, tips, cx, cy, r, inner) {
+  const total = data.reduce((s, d) => s + d.value, 0);
+  let a0 = 0, out = "";
+  const p = (a, rad) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)];
+  data.forEach((d, i) => {
+    const sweep = (d.value / total) * Math.PI * 2, a1 = a0 + sweep, color = fills[i], tip = escX(tips[i]);
+    if (sweep >= Math.PI * 2 - 1e-9) {
+      out += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="${color === "#FFFFFF" ? "#E6E6E6" : "#fff"}" stroke-width="1"><title>${tip}</title></circle>`;
+      if (inner) out += `<circle cx="${cx}" cy="${cy}" r="${inner}" fill="#fff"/>`;
+    } else {
+      const [x0, y0] = p(a0, r), [x1, y1] = p(a1, r), big = sweep > Math.PI ? 1 : 0;
+      let dpath = `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${big} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+      if (inner) {
+        const [x2, y2] = p(a1, inner), [x3, y3] = p(a0, inner);
+        dpath += `L${x2.toFixed(2)},${y2.toFixed(2)}A${inner},${inner} 0 ${big} 0 ${x3.toFixed(2)},${y3.toFixed(2)}Z`;
+      } else dpath += `L${cx},${cy}Z`;
+      out += `<path d="${dpath}" fill="${color}" stroke="#fff" stroke-width="1"><title>${tip}</title></path>`;
+    }
+    a0 = a1;
+  });
+  return out;
+}
+
+// Pizza ou rosca com legenda: o círculo à esquerda e, à direita, uma linha por categoria com a cor, o nome, o valor e
+// o percentual, da maior para a menor. As que não cabem na altura viram "Outros (n)".
+function pieLegend(spec, data, w, h, total) {
+  const rowH = 14;
+  const maxRows = Math.max(2, Math.floor((h - 6) / rowH));
+  const all = colorsFor(spec, data);
+  let rows = data.map((d, i) => ({ ...d, fill: all[i] }));
+  if (rows.length > maxRows) {
+    const rest = rows.slice(maxRows - 1);
+    rows = rows.slice(0, maxRows - 1).concat({ key: "outros", cat: `Outros (${rest.length})`, value: rest.reduce((s, d) => s + d.value, 0), fill: "#D9D9D9" });
+  }
+  const r = Math.max(18, Math.min(h / 2 - 6, w * 0.2));
+  const cx = 6 + r, cy = h / 2;
+  const tips = rows.map((d) => `${catText(d.cat)} ${fmtInt(d.value)} (${fmtPct(d.value / total, spec.pct)})`);
+  let out = slices(rows, rows.map((d) => d.fill), tips, cx, cy, r, spec.type === "donut" ? r * 0.55 : 0);
+  const lx = cx + r + 14, right = w - 4;
+  const y0 = cy - (rows.length * rowH) / 2 + rowH / 2;
+  const valueW = Math.max(...rows.map((d) => textWidth(`${fmtInt(d.value)} (${fmtPct(d.value / total, spec.pct)})`, 10.67)));
+  const showValue = right - lx > valueW + 50;
+  rows.forEach((d, i) => {
+    const y = y0 + i * rowH;
+    const value = `${fmtInt(d.value)} (${fmtPct(d.value / total, spec.pct)})`;
+    out += `<rect x="${lx.toFixed(1)}" y="${(y - 4.5).toFixed(1)}" width="9" height="9" rx="2" fill="${d.fill}" stroke="${d.fill === "#FFFFFF" ? "#BDBDBD" : "none"}"/>`;
+    const room = (showValue ? right - valueW - 8 : right) - (lx + 14);
+    const label = showValue ? catText(d.cat) : `${catText(d.cat)} ${fmtPct(d.value / total, spec.pct)}`;
+    out += `<text x="${(lx + 14).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" fill="${BLACK}" style="${LABEL}">${escX(clip(label, 10.67, room))}<title>${escX(tips[i])}</title></text>`;
+    if (showValue) out += `<text x="${right.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#606060" style="${LABEL}">${escX(value)}</text>`;
+  });
+  return out;
 }
 
 // Eixo de valores com 3 a 5 marcas "redondas".

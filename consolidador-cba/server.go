@@ -142,7 +142,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.12.1"
+const version = "1.13.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -330,6 +330,8 @@ var staticTypes = map[string]string{
 	"app.js": "text/javascript; charset=utf-8", "core.js": "text/javascript; charset=utf-8", "dash.js": "text/javascript; charset=utf-8",
 	"xlsx.full.min.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "icon.png": "image/png",
 	"inter.woff2": "font/woff2", "space-grotesk.woff2": "font/woff2",
+	"jspdf.umd.min.js": "text/javascript; charset=utf-8", "jspdf.autotable.min.js": "text/javascript; charset=utf-8",
+	"pdf.js": "text/javascript; charset=utf-8",
 }
 
 func (a *app) handler() http.Handler {
@@ -479,7 +481,7 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("POST /api/export", func(w http.ResponseWriter, r *http.Request) {
 		kind := r.URL.Query().Get("kind")
 		name := filepath.Base(r.URL.Query().Get("name"))
-		if kind != "xlsx" && kind != "csv" || !strings.HasSuffix(strings.ToLower(name), "."+kind) {
+		if kind != "xlsx" && kind != "csv" && kind != "pdf" || !strings.HasSuffix(strings.ToLower(name), "."+kind) {
 			writeError(w, http.StatusBadRequest, "Tipo de arquivo inválido.")
 			return
 		}
@@ -488,7 +490,7 @@ func (a *app) handler() http.Handler {
 			writeError(w, http.StatusBadRequest, "O arquivo não chegou inteiro.")
 			return
 		}
-		// The Excel copy comes as the table (export.go builds the file); the CSV comes ready.
+		// The Excel copy comes as the table (export.go builds the file); the CSV and the PDF (ui/pdf.js) come ready.
 		var table exportTable
 		if kind == "xlsx" {
 			if err := json.Unmarshal(body, &table); err != nil {
@@ -501,7 +503,11 @@ func (a *app) handler() http.Handler {
 		if dir == "" {
 			dir = c.Folder
 		}
-		p, err := a.desk.saveFile("Salvar uma cópia do consolidado", name, dir, kind, true)
+		title := "Salvar uma cópia do consolidado"
+		if kind == "pdf" {
+			title = "Salvar em PDF"
+		}
+		p, err := a.desk.saveFile(title, name, dir, kind, true)
 		if errors.Is(err, errCancelled) {
 			writeJSON(w, http.StatusOK, map[string]any{"cancelled": true})
 			return

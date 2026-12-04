@@ -180,6 +180,7 @@ func (d *winDesktop) pickFolder(start string) (path string, err error) {
 var filters = map[string][2]string{
 	"xlsx": {"Pasta de Trabalho do Excel (*.xlsx)", "*.xlsx"},
 	"csv":  {"CSV separado por ponto e vírgula (*.csv)", "*.csv"},
+	"pdf":  {"PDF (*.pdf)", "*.pdf"},
 }
 
 func (d *winDesktop) saveFile(title, name, dir, kind string, overwrite bool) (path string, err error) {

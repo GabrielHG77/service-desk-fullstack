@@ -86,6 +86,13 @@ function readPlanilha() {
   return { head, rows, by: Object.fromEntries(rows.map((r) => [key(r), r])), keys: rows.map(key) };
 }
 
+// Um PDF salvo pelo app: começa com %PDF e tem páginas.
+function pdfOk(file) {
+  if (!fs.existsSync(file)) return false;
+  const b = fs.readFileSync(file);
+  return b.slice(0, 5).toString() === "%PDF-" && /\/Type \/Page\b/.test(b.toString("latin1"));
+}
+
 // ---------- o app ----------
 
 async function main() {
@@ -223,6 +230,9 @@ async function main() {
     check("lista do que muda", changes.includes("Pitch") && changes.includes("0 → 2"), changes);
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(tmp, "conferencia.png") });
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#dash-pdf");
+    check("Conferir em PDF", (await toast()).includes("foi salvo") && pdfOk(path.join(out, fs.readdirSync(out).find((f) => /^Conferir_sem_gravar_.*\.pdf$/.test(f)) || "x")));
 
     // Clicar num gráfico abre o painel Visualizações: outro tipo, outra coluna, (Em branco); fica guardado.
     await page.click('#dash-page [data-visual="pitch"]');
@@ -291,6 +301,9 @@ async function main() {
     check("filtro por arquivo", true);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(tmp, "painel.png") });
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#painel-pdf");
+    check("Painel em PDF, com o filtro", (await toast()).includes("foi salvo") && pdfOk(path.join(out, fs.readdirSync(out).find((f) => /^Painel_SAP_.*\.pdf$/.test(f)) || "x")));
     await page.click("#f-clear");
     await page.waitForFunction(() => document.querySelector("#painel-sub").textContent.includes("4 linhas ·"));
     await page.keyboard.press("Escape");
@@ -338,6 +351,12 @@ async function main() {
     await toast();
     const copy = fs.readdirSync(out).find((f) => f.startsWith("Consolidado_CBA_2"));
     const copyHead = copy ? XLSX.utils.sheet_to_json(XLSX.read(fs.readFileSync(path.join(out, copy))).Sheets.Consolidado, { header: 1 })[0] : [];
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#more");
+    await page.click('#more-menu [data-action="pdf"]');
+    await toast();
+    const pdfName = fs.readdirSync(out).find((f) => /^Consolidado_CBA_BoQ_.*\.pdf$/.test(f));
+    check("tabela em PDF", !!pdfName && pdfOk(path.join(out, pdfName)), fs.readdirSync(out));
     check("cópia em Excel com as colunas das listas", copyHead.includes("System Type") && copyHead.includes("Length"), copyHead);
     await page.screenshot({ path: path.join(tmp, "boq.png") });
     await page.reload();

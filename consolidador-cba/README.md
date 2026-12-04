@@ -104,6 +104,12 @@ arquivos de origem e da planilha da aba:
 - O app pergunta antes, dizendo os arquivos que mudam, e guarda uma cópia de cada um em
   `%APPDATA%\ConsolidadorCBA\copias\<data e hora>`. Um arquivo aberto no Excel não é mudado: feche e exclua de novo.
 
+**Exportar PDF**: no menu ⋯, a tabela como está na tela (arquivos marcados, Todas/Novas/Já gravadas, Filtrar, busca
+e ordem), em paisagem, com as colunas que não cabem continuando na página seguinte (repetindo Sales Doc. e Item). No
+Painel e no Conferir sem gravar, o botão **Exportar PDF** salva os gráficos como estão na tela, com os números de cima
+e os filtros; o do Conferir traz também, numa segunda página, o que muda em cada gráfico. O PDF é feito com a jsPDF
+(MIT, `LICENSE-jspdf.txt`), que vai dentro do programa.
+
 Atalhos: F5 atualiza, Ctrl+S grava na planilha, Ctrl+F busca, Ctrl+E exporta uma cópia, Ctrl+, abre os Ajustes.
 
 Claro ou escuro: **Ajustes > Aparência > Tema**. Automático segue o tema do Windows; Claro e Escuro valem sempre.

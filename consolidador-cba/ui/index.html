@@ -68,6 +68,7 @@
           <div class="menu" id="more-menu" role="menu" hidden>
             <button type="button" role="menuitem" data-action="export">Exportar uma cópia em Excel…</button>
             <button type="button" role="menuitem" data-action="csv">Exportar CSV…</button>
+            <button type="button" role="menuitem" data-action="pdf">Exportar PDF…</button>
             <button type="button" role="menuitem" data-action="copy">Copiar tabela</button>
             <hr>
             <button type="button" role="menuitem" data-action="choose">Escolher outra pasta…</button>
@@ -201,6 +202,7 @@
             <button type="button" role="radio" data-view="before">Planilha hoje</button>
             <button type="button" role="radio" data-view="after">Depois de gravar</button>
           </div>
+          <button class="btn" type="button" id="dash-pdf" data-action="conferir-pdf" title="Salvar os gráficos e o que muda em PDF">Exportar PDF</button>
           <button class="btn" type="button" data-action="close-conferencia">Fechar</button>
           <button class="btn prominent" type="button" id="dash-gravar" data-action="conferencia-gravar">Gravar</button>
         </div>
@@ -241,6 +243,7 @@
           <button class="btn icon" type="button" data-action="painel-refresh" title="Ler a planilha de novo" aria-label="Ler a planilha de novo">
             <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M16 10a6 6 0 1 1-1.76-4.24"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M14.6 2.8v3.4h-3.4"/></svg>
           </button>
+          <button class="btn" type="button" id="painel-pdf" data-action="painel-pdf" title="Salvar os gráficos em PDF, com os filtros de agora">Exportar PDF</button>
           <button class="btn" type="button" data-action="close-painel">Fechar</button>
         </div>
       </div>
@@ -363,6 +366,9 @@
 <script src="/ui/xlsx.full.min.js"></script>
 <script src="/ui/core.js"></script>
 <script src="/ui/dash.js"></script>
+<script src="/ui/jspdf.umd.min.js"></script>
+<script src="/ui/jspdf.autotable.min.js"></script>
+<script src="/ui/pdf.js"></script>
 <script src="/ui/app.js"></script>
 </body>
 </html>

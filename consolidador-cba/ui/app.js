@@ -5,7 +5,7 @@
 //   só desenha as linhas visíveis, como um LazyVStack.
 "use strict";
 (() => {
-const { CBA, XLSX, CBA_DASH } = window;
+const { CBA, XLSX, CBA_DASH, CBA_PDF } = window;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -248,6 +248,7 @@ class AppModel {
     this.conference = null;    // Conferir sem gravar: { loading } ou { before, after, result, view }
     this.painel = null;        // Painel: { loading } ou { table, filters } ou { error }
     this.update = null;        // a atualização do app: { current, latest, ready, busy, previous, error }
+    this.pdfs = {};            // Exportar PDF do Painel e do Conferir: cada view registra como faz o seu
     observable(this, ["phase", "mode", "kind", "available", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
       "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "colFilters", "confirm", "conference", "painel", "update"]);
   }
@@ -1144,6 +1145,36 @@ class AppModel {
     }
   }
 
+  // Exportar PDF: a tabela como está na tela, ou os gráficos do Painel e do Conferir (as views registram em pdfs).
+  async exportPdf(what) {
+    try {
+      let built;
+      if (what === "table") {
+        const res = this.result;
+        if (!res || !res.rows.length) return;
+        const rows = this.visibleRows(), dec = this.settings.decimal;
+        const filters = Object.entries(this.colFilters).filter(([c]) => res.cols.includes(c))
+          .map(([c, v]) => (v.length === 1 ? `${c}: ${v[0] || "(Em branco)"}` : `${c}: ${v.length} valores`));
+        const q = this.search.trim();
+        const sub = [this.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP", this.selectionLabel(), plural(rows.length, "linha", "linhas"),
+          this.show === "new" ? "só as novas" : this.show === "saved" ? "só as já gravadas" : "", q ? `busca "${q}"` : "",
+          filters.length ? "filtros: " + filters.join("; ") : ""].filter(Boolean).join(" · ");
+        built = {
+          name: `Consolidado_CBA_${this.kind === "boq" ? "BoQ_" : ""}${today()}.pdf`,
+          bytes: CBA_PDF.table({ title: "Tabela consolidada", sub, cols: res.cols, numeric: res.cols.map((c) => CBA.NUM_COLS.has(c)),
+            rows: rows.map((r) => res.cols.map((c) => CBA.displayValue(r, c, dec))) })
+        };
+      } else {
+        built = await this.pdfs[what]();
+      }
+      if (!built) return;
+      const path = await this.native.exportFile(built.name, "pdf", built.bytes);
+      if (path) this.notify(`${baseName(path)} foi salvo.`, "saved", path);
+    } catch (err) {
+      this.notify(err.user ? err.message : "Não foi possível fazer o PDF: " + (err.message || err), "error");
+    }
+  }
+
   async copyTable() {
     if (!this.result || !this.result.rows.length) return;
     const tsv = CBA.delimited(this.result, this.settings.decimal, "\t");
@@ -1328,7 +1359,7 @@ function Toolbar(model) {
     for (const b of document.querySelectorAll('#more-menu [data-action="export"]')) b.disabled = !hasRows;
     $("refresh").disabled = model.busy || model.mode === "none";
     $("search").disabled = !ready;
-    for (const b of document.querySelectorAll('#more-menu [data-action="csv"], #more-menu [data-action="copy"]')) b.disabled = !hasRows;
+    for (const b of document.querySelectorAll('#more-menu [data-action="csv"], #more-menu [data-action="copy"], #more-menu [data-action="pdf"]')) b.disabled = !hasRows;
   });
   let typing;
   $("search").addEventListener("input", (ev) => {
@@ -2170,6 +2201,25 @@ function ConferenciaView(model) {
     const b = ev.target.closest("[data-view]");
     if (b && model.conference && !model.conference.loading) model.conference = { ...model.conference, view: b.dataset.view };
   });
+  model.pdfs.conferir = async () => {
+    const c = model.conference;
+    if (!c || c.loading) return null;
+    const t = tables(c);
+    const changes = CBA_DASH.compare(t.before, t.after, model.settings.visuals || {}).filter((g) => g.changes.length);
+    const kpis = [...$("dash-totals").querySelectorAll(".total")].map((el) => [el.querySelector(".label").textContent,
+      el.querySelector(".values").textContent.replace(/\s+/g, " ").trim()]);
+    const body = [];
+    for (const g of changes) for (const x of g.changes) {
+      const cat = g.measure === "lenght" ? "Total" : x.cat == null ? "(Em branco)" : String(x.cat);
+      body.push([g.title, cat, num(x.before), num(x.after), signed(x.after - x.before)]);
+    }
+    return {
+      name: `Conferir_sem_gravar_${today()}.pdf`,
+      bytes: await CBA_PDF.board({ title: `Conferir sem gravar · ${c.view === "after" ? "depois de gravar" : "planilha hoje"}`,
+        sub: $("dash-sub").textContent, kpis, grid: $("dash-page"),
+        extra: { title: "O que muda ao gravar", head: ["Gráfico", "Categoria", "Hoje", "Depois de gravar", "Diferença"], body } })
+    };
+  };
   side.addEventListener("mouseover", (ev) => { const g = ev.target.closest("[data-lit]"); board.light(g ? g.dataset.lit : null); });
   side.addEventListener("mouseleave", () => board.light(null));
   side.addEventListener("click", (ev) => { const g = ev.target.closest("[data-lit]"); if (g) board.show(g.dataset.lit); });
@@ -2222,6 +2272,17 @@ function PainelView(model) {
     $("painel-note").textContent = `Números da ${table.sheet ? `aba ${table.sheet}` : "planilha"}, com as cores e os filtros de cada gráfico do relatório. Uma coluna escolhida no painel Visualizações com muitos valores mostra os ${15} maiores e "Outros".`;
     board.drawAll();
   });
+  model.pdfs.painel = async () => {
+    if (!filtered) return null;
+    const f = (model.painel && model.painel.filters) || {};
+    const fl = [f.month && `Período ${CBA_DASH.monthLabel(f.month)}`, f.file && `Arquivo ${f.file}`, f.sorg && `SOrg. ${f.sorg}`].filter(Boolean).join(" · ");
+    const kpis = [...$("painel-kpis").querySelectorAll(".total")].map((el) => [el.querySelector(".label").textContent, el.querySelector(".now").textContent]);
+    return {
+      name: `Painel_${model.kind === "boq" ? "BoQ" : "SAP"}_${today()}.pdf`,
+      bytes: await CBA_PDF.board({ title: "DASHBOARD - TECHNICAL FIGURES MCP 2026", sub: $("painel-sub").textContent.replace(" · clique num gráfico para escolher a coluna", "") + (fl ? " · Filtros: " + fl : ""),
+        kpis, grid: $("painel-page") })
+    };
+  };
   $("painel-filters").addEventListener("change", (ev) => {
     const key = { "f-month": "month", "f-file": "file", "f-sorg": "sorg" }[ev.target.id];
     if (key) model.setPainelFilters({ [key]: ev.target.value });
@@ -2319,6 +2380,9 @@ function mount(model) {
     "close-painel": () => { model.painel = null; },
     "conferencia-gravar": () => { model.conference = null; model.gravar(); },
     csv: () => model.exportFile("csv"),
+    pdf: () => model.exportPdf("table"),
+    "painel-pdf": () => model.exportPdf("painel"),
+    "conferir-pdf": () => model.exportPdf("conferir"),
     copy: () => model.copyTable(),
     settings: () => { model.settingsOpen = true; },
     "close-settings": () => { model.settingsOpen = false; },

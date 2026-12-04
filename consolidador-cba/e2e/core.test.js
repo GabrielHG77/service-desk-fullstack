@@ -50,13 +50,15 @@ test("exportação sem Created On, SOrg. e Order Quantity: os valores vêm das c
   assert.ok(info.text.endsWith("1 sem Created On, 3 sem Order Quantity."), info.text);
 });
 
-test("sem a coluna Length: a que a 1.5 pôs nas listas sai", () => {
-  assert.ok(!CBA.DEFAULT_COLUMNS.includes("Length") && !CBA.BASE_COLS.includes("Length"));
-  assert.deepStrictEqual(CBA.cleanColumns(["Item", "Length", " Item ", "", "AT_X"]), ["Item", "AT_X"]);
+test("todas as colunas lidas entram, na ordem dos Ajustes, menos as desmarcadas (Sales Doc. e Item sempre)", () => {
+  assert.deepStrictEqual(CBA.cleanColumns(["Item", " Item ", "", "AT_X"]), ["Item", "AT_X"]);
   const head = ["Sales Doc.", "Item", "Order Quantity", "Internal char no.", "Val from"];
-  const p = CBA.processSheet(CBA.tableFromAoa([head, [1, 10, 2, "AT_MCP2_MOD_LEN_M", 780]]), "a.xlsx", false, s);
-  const res = CBA.combine([p], { ...s, columns: ["Sales Doc.", "Item", "AT_MCP2_MOD_LEN_M", "Length"] });
-  assert.deepStrictEqual(res.cols, ["Sales Doc.", "Item", "AT_MCP2_MOD_LEN_M"]);
+  const p = CBA.processSheet(CBA.tableFromAoa([head, [1, 10, 2, "AT_MCP2_MOD_LEN_M", 780], [1, 10, 2, "AT_OUTRA", 5]]), "a.xlsx", false, s);
+  const res = CBA.combine([p], { ...s, columns: ["Sales Doc.", "Item", "AT_OUTRA"], hidden: ["SOrg.", "Material"] }, "sap");
+  assert.deepStrictEqual(res.cols, ["Sales Doc.", "Item", "AT_OUTRA", "Created On", "Arquivo Origem", "Order Quantity", "AT_MCP2_MOD_LEN_M"]);
+  assert.deepStrictEqual(CBA.combine([p], { ...s, columns: [], hidden: ["Item", "at_outra"] }, "sap").cols,
+    ["Sales Doc.", "Item", "Created On", "Arquivo Origem", "SOrg.", "Material", "Order Quantity", "AT_MCP2_MOD_LEN_M"]);
+  assert.deepStrictEqual(res.present, ["Sales Doc.", "Item", "Created On", "Arquivo Origem", "SOrg.", "Material", "Order Quantity", "AT_MCP2_MOD_LEN_M", "AT_OUTRA"]);
 });
 
 test("o mesmo item em dois arquivos do SAP fica numa linha só, sem perder valor", () => {
@@ -88,16 +90,35 @@ function boq(top, items) {
 }
 const conveyor = (pos, mat, qty, len) => ["CC-" + pos, pos, mat, qty, len, 60, 420, "PolyV", 15.2, 0.035, 24, 42, null, "MC", "AI", "Sick", 999];
 
-test("lista BoQ: colunas pelo nome, data da Order Date (M2), kW em W, Sales Doc. do SU Order No", () => {
+const LIST_COLS = ["Layout Position Number", "SAP POS Number", "SAP Material Number", "Qty of Modules", "Module Length (ML)", "Pitch (P)",
+  "Between Frames (BF)", "Belt Type", "Function Angle", "Motor Power (Main Drive)", "Motor Voltage (Main Drive)", "Gear Ratio (Main Drive)",
+  "Motor Power (Motor Type 2)", "Control Card Abbreviation", "Electrical Interfaces", "Sensor Supplier", "Pitch (P) of the Master Conveyor"];
+
+test("lista BoQ: os nomes das colunas na linha 5 e todas as colunas com o nome da lista, sem virar código do SAP", () => {
   const p = CBA.processBoq(boq({ date: "7/2/2026", su: "0004711" }, [conveyor(10, "AT-RM8310-E2", 2, 780), [], [null, null, "nota"], ["SUP", 20, 1111807, 12]]),
     "Obra_Sales_BoQ_List_R15_REV03.xlsm", s);
-  const res = CBA.combine([p], s);
-  assert.deepStrictEqual(show(res, ["Sales Doc.", "Item", "Created On", "SOrg.", "Material", "Order Quantity", "AT_MCP2_PIT_M", "AT_MCP2_RD_POW_M",
-    "AT_MCP2_FKT_ANG", "AT_MCP2_CTR_CRD_TYP", "CC_VBAP_MATNR", "CC_VBAP_KWMENG", "AT_MCP2_MOD_LEN_M"]), [
-    "4711 | 10 | 07/02/2026 |  | AT-RM8310-E2 | 2 | 60 | 35 | 15,2 | MC | AT-RM8310-E2 | 2 | 780",
-    "4711 | 20 | 07/02/2026 |  | 1111807 | 12 |  |  |  |  | 1111807 | 12 | "
+  const res = CBA.combine([p], s, "boq");
+  assert.deepStrictEqual(res.cols, ["Sales Doc.", "Item", "Created On", "Arquivo Origem", ...LIST_COLS]);
+  assert.deepStrictEqual(show(res, ["Sales Doc.", "Item", "Created On", "SAP Material Number", "Qty of Modules", "Motor Power (Main Drive)", "Control Card Abbreviation"]), [
+    "4711 | 10 | 07/02/2026 | AT-RM8310-E2 | 2 | 0,035 | MC",
+    "4711 | 20 | 07/02/2026 | 1111807 | 12 |  | "
   ]);
   assert.deepStrictEqual(p.msgs, []);
+  assert.ok(!res.cols.some((c) => /^(AT|CC)_/.test(c) || c === "Length"), res.cols.join());
+});
+
+test("lista BoQ: a linha 5 vale mesmo com SAP POS Number escrito em cima; sem ela, a primeira linha com o nome", () => {
+  const grid = boq({ date: 46240 }, [conveyor(10, "X", 1, 780)]);
+  grid.rows[0] = ["Ver a coluna", "SAP POS Number", "abaixo"];
+  const p = CBA.processBoq(grid, "Obra_Sales_BoQ_List_R15_REV01.xlsm", s);
+  assert.deepStrictEqual(p.chars, LIST_COLS);
+  assert.strictEqual(p.rows.length, 1);
+  const moved = boq({ date: 46240 }, [conveyor(10, "X", 1, 780)]);
+  moved.rows.splice(4, 0, [], []); // os nomes descem para a linha 7
+  moved.rows[0] = [];
+  const q = CBA.processBoq(moved, "Obra_Sales_BoQ_List_R15_REV01.xlsm", s);
+  assert.deepStrictEqual(q.chars, LIST_COLS);
+  assert.ok(q.msgs.some((m) => m.text === "Os nomes das colunas estão na linha 7, não na 5."), JSON.stringify(q.msgs));
 });
 
 test("lista BoQ sem Order Date nem número do pedido: Created On da Updated, com aviso, e a chave pela lista", () => {
@@ -106,14 +127,14 @@ test("lista BoQ sem Order Date nem número do pedido: Created On da Updated, com
   assert.strictEqual(p.rows[0]["Sales Doc."], null);
   assert.deepStrictEqual(p.msgs.map((m) => m.level), ["warn", "info"]);
   assert.strictEqual(CBA.rowKey(p.rows[0]), "boq:261112_172018c.santos_sales_boq_list|10");
-  assert.throws(() => CBA.processBoq({ sheet: "BoQ", rows: [["outra coisa"]] }, "x.xlsm", s), /não tem a coluna "SAP POS Number"/);
+  assert.throws(() => CBA.processBoq({ sheet: "BoQ", rows: [["outra coisa"]] }, "x.xlsm", s), /A linha 5 da aba BoQ não tem os nomes das colunas/);
 });
 
 test("duas revisões da mesma lista: vale a mais nova, e a mais velha só completa", () => {
   const rev1 = CBA.processBoq(boq({ date: 46240 }, [conveyor(10, "X", 1, 780), conveyor(20, "Y", 1, 660)]), "Obra_Sales_BoQ_List_R15_REV01.xlsm", s);
   const rev2 = CBA.processBoq(boq({ date: 46240 }, [conveyor(10, "X", 1, 900)]), "Obra_Sales_BoQ_List_R16_REV02.xlsm", s);
   const res = CBA.combine([rev2, rev1], s);
-  assert.deepStrictEqual(show(res, ["Item", "Arquivo Origem", "AT_MCP2_MOD_LEN_M"]), [
+  assert.deepStrictEqual(show(res, ["Item", "Arquivo Origem", "Module Length (ML)"]), [
     "10 | Obra_Sales_BoQ_List_R16_REV02.xlsm | 900",
     "20 | Obra_Sales_BoQ_List_R15_REV01.xlsm | 660"
   ]);
@@ -121,44 +142,35 @@ test("duas revisões da mesma lista: vale a mais nova, e a mais velha só comple
   assert.ok(res.notes[0].startsWith("A lista Obra_Sales_BoQ_List_R16_REV02.xlsm está em 2 revisões"), res.notes[0]);
 });
 
-test("cada processo com a sua lista de colunas; nas listas BoQ, qualquer coluna da lista pode entrar", () => {
+test("cada aba com a sua lista de colunas: nas listas BoQ qualquer coluna da lista, e o SAP não muda com elas", () => {
   const grid = boq({ date: 46240 }, [conveyor(10, "X", 1, 780)]);
-  grid.rows[4] = [...grid.rows[4], "System Type", "Conveyor Speed (v)", "NA", "NA"];
-  grid.rows[6] = [...grid.rows[6], "R24V", 0.45, "a", "b"];
+  grid.rows[4] = [...grid.rows[4], "System Type", "Conveyor Speed (v)", "NA", "NA", "Item"];
+  grid.rows[6] = [...grid.rows[6], "R24V", 0.45, "a", "b", "i"];
   const p = CBA.processBoq(grid, "Obra_Sales_BoQ_List_R15_REV01.xlsm", s);
-  const set = { ...s, columns: ["Sales Doc.", "Item", "AT_MCP2_PIT_M"], boqColumns: ["Item", "System Type", "AT_MCP2_MOD_LEN_M", "Conveyor Speed (v)"] };
+  assert.ok(p.chars.includes("NA") && p.chars.includes("NA (2)") && p.chars.includes("Item (lista)"), p.chars.join());
+  const set = { ...s, columns: ["Sales Doc.", "Item", "AT_MCP2_PIT_M"], hidden: ["AT_OUTRA"],
+    boqColumns: ["Item", "System Type", "Module Length (ML)"], boqHidden: ["Pitch (P)"] };
   const res = CBA.combine([p], set, "boq");
-  assert.deepStrictEqual(res.cols, ["Item", "System Type", "AT_MCP2_MOD_LEN_M", "Length", "Conveyor Speed (v)"], "Length sempre nas listas BoQ, depois do Module Length");
-  assert.deepStrictEqual(show(res, res.cols), ["10 | R24V | 780 | 0,78 | 0,45"]);
-  // as colunas que já viram colunas do SAP não aparecem de novo com o nome da lista; nome repetido vale o primeiro
-  assert.ok(res.chars.includes("NA") && !res.chars.includes("Module Length (ML)") && !res.chars.includes("SAP POS Number"), res.chars.join());
-  assert.ok(res.extras.includes("AT_MCP2_PIT_M") && res.extras.includes("NA"));
-  assert.strictEqual(p.rows[0].c.get("NA"), "a");
-  // a do SAP não muda com a das listas, e o "incluir as não marcadas" é de cada uma
+  assert.deepStrictEqual(res.cols.slice(0, 4), ["Item", "System Type", "Module Length (ML)", "Sales Doc."]);
+  assert.ok(!res.cols.includes("Pitch (P)") && res.cols.includes("Conveyor Speed (v)") && res.cols.includes("Pitch (P) of the Master Conveyor"), res.cols.join());
+  assert.deepStrictEqual(show(res, ["Item", "System Type", "Module Length (ML)", "Conveyor Speed (v)", "NA", "NA (2)", "Item (lista)"]), ["10 | R24V | 780 | 0,45 | a | b | i"]);
   const head = ["Sales Doc.", "Item", "Internal char no.", "Val from"];
   const sapPart = CBA.processSheet(CBA.tableFromAoa([head, [1, 10, "AT_MCP2_PIT_M", 60], [1, 10, "AT_OUTRA", 1]]), "a.xlsx", false, set);
-  assert.deepStrictEqual(CBA.combine([sapPart], set, "sap").cols, ["Sales Doc.", "Item", "AT_MCP2_PIT_M"]);
-  assert.deepStrictEqual(CBA.combine([sapPart], { ...set, boqExtras: true }, "sap").cols, ["Sales Doc.", "Item", "AT_MCP2_PIT_M"]);
-  assert.deepStrictEqual(CBA.combine([sapPart], { ...set, extras: true }, "sap").cols, ["Sales Doc.", "Item", "AT_MCP2_PIT_M", "AT_OUTRA"]);
-  assert.strictEqual(CBA.BOQ_SOURCES.AT_MCP2_MOD_LEN_M, "Module Length (ML)");
-  assert.deepStrictEqual(CBA.cleanColumns(["Item", "Length"], "boq"), ["Item", "Length"], "a lista das listas BoQ fica com Length");
-  assert.ok(!CBA.combine([sapPart], set, "sap").cols.includes("Length"), "o SAP não ganha Length");
+  const sapCols = CBA.combine([sapPart], set, "sap").cols;
+  assert.ok(sapCols.includes("AT_MCP2_PIT_M") && !sapCols.includes("AT_OUTRA") && !sapCols.includes("System Type") && !sapCols.includes("Pitch (P)"), sapCols.join());
 });
 
-test("lista BoQ: posição repetida vira uma linha com a quantidade somada; Order Date de outra aba quando a lida não tem", () => {
+test("lista BoQ: posição repetida vira uma linha, com Qty of Modules e Module Length (ML) somadas; Order Date de outra aba", () => {
   const grid = boq({ order: "21382726" }, [conveyor(120, "AT-RM8811-E3", 13, 484), conveyor(120, "AT-RM8811-E3", 0, null), conveyor(130, "X", 1, 500), conveyor(130, "X", 2, 500)]);
   grid.reason = "agrupada";
   grid.sheet = "BoQ_Grouped_02072026 145339";
   grid.tops = [{ sheet: "BoQ", rows: [[], [null, "Order Date:", 46205]] }];
   const p = CBA.processBoq(grid, "Maxcam_Sales_BoQ_List_R15_REV03.xlsm", s);
-  assert.deepStrictEqual(p.rows.map((r) => [r["Sales Doc."], r.Item, r["Order Quantity"], r.c.get("CC_VBAP_KWMENG"), r.c.get("AT_MCP2_MOD_LEN_M"), CBA.serialToText(r["Created On"])]),
-    [[21382726, 120, 13, "13", "484", "02/07/2026"], [21382726, 130, 3, "3", "500", "02/07/2026"]]);
+  assert.deepStrictEqual(p.rows.map((r) => [r["Sales Doc."], r.Item, r.c.get("Qty of Modules"), r.c.get("Module Length (ML)"), r.c.get("Pitch (P)"), CBA.serialToText(r["Created On"])]),
+    [[21382726, 120, 13, 484, 60, "02/07/2026"], [21382726, 130, 3, 1000, 60, "02/07/2026"]]);
   const texts = p.msgs.map((m) => m.text).join(" / ");
   assert.ok(texts.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') && texts.includes('A Order Date (02/07/2026) veio da aba "BoQ".') &&
     texts.includes("2 linhas repetem um SAP POS Number"), texts);
-  // Length em metros: a soma da coluna Module Length (ML) ÷ 1000, com as linhas repetidas da posição (484 + vazio; 500 + 500)
-  assert.deepStrictEqual(p.rows.map((r) => r.c.get("Length")), [0.484, 1]);
-  assert.ok(p.chars.includes("Length"));
 });
 
 test("a chave de um item é a mesma do planilha.go (boq_test.go, TestChaveDaListaBoQ)", () => {
@@ -234,14 +246,26 @@ test("painel: outra coluna e outro tipo no visual, como no painel Visualizaçõe
   for (const [type] of DASH.TYPES) assert.ok(DASH.visual(t, vis("cards"), { col: "Arquivo Origem", type }).svg.includes("jul.xlsx"), type);
 });
 
-test("painel: cada aba só com as linhas dela; nas listas BoQ o Total Length é a soma da coluna Length", () => {
-  const t = { cols: ["Arquivo Origem", "Order Quantity", "AT_MCP2_MOD_LEN_M", "CC_VBAP_KWMENG", "Length"],
-    rows: [["BR10 01.01.2026-31.01.2026.xlsx", 2, "1000", 2, 7.5], ["Obra Sales BoQ List R15_REV03.xlsm", 1, "780", 1, 0.78],
-      ["Obra Sales BoQ List R15_REV03.xlsm", 3, "1110", 3, 1.11]] };
-  const len = (k) => Math.round(DASH.totals(DASH.ofKind(t, k)).length * 1000) / 1000;
-  assert.strictEqual(DASH.ofKind(t, "boq").rows.length, 2);
-  assert.strictEqual(len("boq"), 1.89, "soma da coluna Length das listas, sem o SAP");
-  assert.strictEqual(len("sap"), 2, "SAP: MOD_LEN × KWMENG ÷ 1000, sem as listas");
+test("painel: o Total Length soma a coluna escolhida (÷ 1000 se pedir); nas listas BoQ, de começo, a Module Length (ML) ÷ 1000", () => {
+  const t = { cols: ["Arquivo Origem", "Order Quantity", "AT_MCP2_MOD_LEN_M", "CC_VBAP_KWMENG", "Outra"],
+    rows: [["BR10 01.01.2026-31.01.2026.xlsx", 2, "1000", 2, 7.5], ["BR10 02.xlsx", 1, "780", 1, "0,5"]] };
+  const length = (table, pick) => Math.round(DASH.totals(table, { length: pick }).length * 1000) / 1000;
+  const sapT = DASH.ofKind(t, "sap");
+  assert.strictEqual(length(sapT), 2.78, "SAP: MOD_LEN × KWMENG ÷ 1000");
+  assert.strictEqual(length(sapT, { col: "Outra" }), 8, "a coluna escolhida, somada");
+  assert.strictEqual(length(sapT, { col: "Outra", div1000: true }), 0.008);
+  const b = DASH.ofKind({ cols: ["Arquivo Origem", "Qty of Modules", "Module Length (ML) [mm]", "Pitch (P)", "SAP Material Number", "Motor Voltage (Main Drive)", "Sensor Supplier"],
+    rows: [["Obra_Sales_BoQ_List_R15_REV03.xlsm", 2, 16000, "60", "AT-RM8310-E2", 24, "Sick"], ["Obra_Sales_BoQ_List_R15_REV03.xlsm", 3, 308, "90", "X", 400, "P+F"]] }, "boq");
+  assert.strictEqual(length(b), 16.308, "BoQ: Module Length (ML) ÷ 1000");
+  assert.strictEqual(length(b, { col: "Qty of Modules", div1000: false }), 5);
+  assert.deepStrictEqual(DASH.kpis(b), { modules: 2, voltage: 2, sensors: 5, length: 16.308 });
+  // os visuais da BoQ mostram a coluna da lista equivalente, somando Qty of Modules, sem o filtro do .pbix
+  assert.deepStrictEqual(DASH.aggregate(b, vis("pitch")).map((d) => [d.cat, d.value]), [["90", 3], ["60", 2]]);
+  assert.strictEqual(DASH.effective(vis("pitch"), null, b).col, "Pitch (P)");
+  assert.ok(!DASH.effective(vis("pitch"), null, b).changed);
+  assert.deepStrictEqual(DASH.fieldsOf(b).map((f) => f[0]), b.cols);
+  assert.strictEqual(DASH.visual(b, vis("pitch")).title, "Pitch");
+  assert.deepStrictEqual(DASH.aggregate(b, vis("pitch"), { col: "Sensor Supplier" }).map((d) => d.cat), ["P+F", "Sick"]);
 });
 
 test("painel: só os arquivos marcados na aba, e só amarelo, preto e cinza", () => {

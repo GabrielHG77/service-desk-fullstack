@@ -11,10 +11,7 @@ const DEFAULT_COLUMNS = [
   "AT_MCP2_BLT_TYP", "CC_VBAP_KWMENG", "AT_MCP2_MOD_LEN_M"
 ];
 const BASE_COLS = ["Sales Doc.", "Item", "Created On", "Arquivo Origem", "SOrg.", "Material", "Order Quantity"];
-const NUM_COLS = new Set(["Sales Doc.", "Item", "Order Quantity", "Length"]);
-// Length só nas listas BoQ, em metros: a soma da coluna Module Length (ML) da lista (mm) ÷ 1000, posição por posição
-// (as linhas repetidas de um SAP POS Number somam também). Nos arquivos do SAP a conta é feita à mão na planilha.
-const LENGTH = "Length";
+const NUM_COLS = new Set(["Sales Doc.", "Item", "Order Quantity"]);
 // As colunas da aba Data que a consolidação lê. sheet.go tem a mesma lista (sourceColumns) e só manda essas.
 const SRC = {
   salesDoc: "Sales Doc.", item: "Item", createdOn: "Created On", sorg: "SOrg.", material: "Material",
@@ -40,33 +37,44 @@ function canon(name) {
   return ALIASES[s] || s;
 }
 
-// Uma lista de colunas guardada: sem vazias e sem repetidas. A 1.5 punha Length (comprimento × quantidade ÷ 1000)
-// em todas as listas; no SAP a conta agora é feita à mão na planilha, então a Length sai da lista do SAP. Nas listas
-// BoQ ela é a soma da coluna Module Length (ML) e fica (kind "boq").
-function cleanColumns(cols, kind) {
+// Uma lista de colunas guardada: sem vazias e sem repetidas.
+function cleanColumns(cols) {
   const out = [];
-  for (const c of cols || []) { const t = String(c ?? "").trim(); if (t && (kind === "boq" || t !== LENGTH) && !out.includes(t)) out.push(t); }
+  for (const c of cols || []) { const t = String(c ?? "").trim(); if (t && !out.includes(t)) out.push(t); }
   return out;
 }
-// A lista das listas BoQ sempre tem Length (logo depois de AT_MCP2_MOD_LEN_M, se a pessoa não a pôs em outro lugar).
-function withLength(cols) {
-  if (cols.includes(LENGTH)) return cols;
-  const at = cols.indexOf("AT_MCP2_MOD_LEN_M");
-  return at < 0 ? [...cols, LENGTH] : [...cols.slice(0, at + 1), LENGTH, ...cols.slice(at + 1)];
-}
 
-// Cada processo tem a sua lista de colunas: columns e extras para os arquivos do SAP, boqColumns e boqExtras para as
-// listas BoQ.
 function defaultSettings() {
-  return { sheet: "Data", decimal: ",", columns: DEFAULT_COLUMNS.slice(), extras: false, boqColumns: withLength(DEFAULT_COLUMNS.slice()), boqExtras: false,
+  return { sheet: "Data", decimal: ",", columns: DEFAULT_COLUMNS.slice(), hidden: [], boqColumns: [], boqHidden: [],
     repeated: "first", backup: true, theme: "auto" };
 }
 
-// A lista de colunas e o "incluir fora da lista" de um processo ("sap" ou "boq").
-const COLUMN_KEYS = { sap: ["columns", "extras"], boq: ["boqColumns", "boqExtras"] };
+// As colunas de cada aba: todas as que os arquivos dela trazem entram no consolidado, na ordem guardada (order: as que
+// a pessoa arrumou; as outras vêm depois, na ordem dos arquivos), menos as que ela desmarcou (hidden). SAP: columns e
+// hidden; listas BoQ: boqColumns e boqHidden. Nada é compartilhado entre as duas.
+const COLUMN_KEYS = { sap: ["columns", "hidden"], boq: ["boqColumns", "boqHidden"] };
 function columnsOf(s, kind) {
-  const [cols, extras] = COLUMN_KEYS[kind === "boq" ? "boq" : "sap"];
-  return { columns: s[cols] || s.columns || DEFAULT_COLUMNS, extras: !!s[extras] };
+  const [order, hidden] = COLUMN_KEYS[kind === "boq" ? "boq" : "sap"];
+  return { order: s[order] || (kind === "boq" ? [] : DEFAULT_COLUMNS), hidden: s[hidden] || [] };
+}
+// As colunas de identificação: sem elas não dá para gravar sem repetir (não podem ser desmarcadas).
+const KEY_COLS = ["Sales Doc.", "Item"];
+// As colunas que o app monta em cada aba antes das colunas lidas: no SAP as colunas de base da aba Data; nas listas
+// BoQ o pedido (SU Order No), a posição (SAP POS Number), a Order Date e o arquivo.
+const BOQ_KEYS = ["Sales Doc.", "Item", "Created On", "Arquivo Origem"];
+const baseOf = (kind) => (kind === "boq" ? BOQ_KEYS : BASE_COLS);
+// A ordem final: as presentes, primeiro na ordem guardada, depois as outras na ordem em que vieram; sem as escondidas.
+function arrange(present, order, hidden) {
+  const byCanon = new Map();
+  for (const c of present) if (!byCanon.has(canon(c))) byCanon.set(canon(c), c);
+  const out = [], used = new Set();
+  for (const c of order || []) {
+    const real = byCanon.get(canon(c));
+    if (real && !used.has(real)) { used.add(real); out.push(real); }
+  }
+  for (const c of present) if (!used.has(c)) { used.add(c); out.push(c); }
+  const off = new Set((hidden || []).map(canon));
+  return out.filter((c) => KEY_COLS.includes(c) || !off.has(canon(c)));
 }
 
 // ---------- conversões ----------
@@ -454,27 +462,12 @@ function fromCharacteristics(rows, keys, dec) {
 // "SAP POS Number") e os dados do pedido no alto da aba (o valor fica na célula à direita do nome).
 
 const BOQ_SHEET = "BoQ";
-const BOQ_BASE = { item: "SAP POS Number", material: "SAP Material Number", qty: "Qty of Modules" };
-// Característica do SAP <- coluna da lista; x1000 nas potências, que a lista dá em kW e o SAP em W (0,035 -> 35).
-const BOQ_CHARS = [
-  ["AT_MCP2_CTR_CRD_TYP", "Control Card Abbreviation"],
-  ["AT_MCP2_PIT_M", "Pitch (P)"],
-  ["AT_MCP2_RD_POW_M", "Motor Power (Main Drive)", 1000],
-  ["AT_MCP2_MOT_POW_M", "Motor Power (Motor Type 2)", 1000],
-  ["AT_MCP2_FKT_ANG", "Function Angle"],
-  ["AT_MCP2_GEA_01_RAT", "Gear Ratio (Main Drive)"],
-  ["AT_MCP2_BTF_LEN_M", "Between Frames (BF)"],
-  ["AT_MCP2_RD_VOT", "Motor Voltage (Main Drive)"],
-  ["CC_VBAP_MATNR", BOQ_BASE.material],
-  ["AT_MCP2_RD_INT_TYP", "Electrical Interfaces"],
-  ["AT_MCP2_SEN_SPLR_01", "Sensor Supplier"],
-  ["AT_MCP2_BLT_TYP", "Belt Type"],
-  ["CC_VBAP_KWMENG", BOQ_BASE.qty],
-  ["AT_MCP2_MOD_LEN_M", "Module Length (ML)"]
-];
-// De onde vem, numa lista BoQ, cada coluna do consolidado (para os Ajustes mostrarem).
-const BOQ_SOURCES = { "Item": BOQ_BASE.item, "Material": BOQ_BASE.material, "Order Quantity": BOQ_BASE.qty, "Created On": "Order Date",
-  "Sales Doc.": "SU Order No", ...Object.fromEntries(BOQ_CHARS.map(([code, name]) => [code, name])), [LENGTH]: "soma de Module Length (ML)" };
+const BOQ_BASE = { item: "SAP POS Number" };
+// A linha com os nomes das colunas nas listas BoQ.
+const BOQ_HEAD_ROW = 5;
+// Nas posições repetidas (um SAP POS Number em várias linhas), estas colunas somam; as outras ficam com o valor da
+// primeira linha que tem.
+const BOQ_SUMMED = ["qty of modules", "module length (ml)"];
 
 // Nome de coluna ou rótulo como é comparado: sem unidade entre colchetes, sem ":", espaços simples, minúsculas.
 const boqName = (v) => String(v ?? "").replace(/\[[^\]]*\]|:/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
@@ -484,14 +477,18 @@ function processBoq(grid, fileName, opt) {
   const dec = opt.decimal;
   const msgs = [];
   const rows = grid.rows || [];
-  const headAt = rows.findIndex((r, i) => i < 40 && (r || []).some((v) => boqName(v) === boqName(BOQ_BASE.item)));
-  if (headAt < 0) throw userErr(`A aba ${grid.sheet || BOQ_SHEET} não tem a coluna "${BOQ_BASE.item}" nas primeiras linhas. Não parece uma lista BoQ.`);
+  const sheet = grid.sheet || BOQ_SHEET;
+  // Os nomes das colunas estão na linha 5. Se a lista tiver as linhas de cima diferentes, a primeira linha com
+  // "SAP POS Number" (e a janela diz qual foi).
+  const hasItem = (r) => (r || []).some((v) => boqName(v) === boqName(BOQ_BASE.item));
+  let headAt = BOQ_HEAD_ROW - 1;
+  if (!hasItem(rows[headAt])) {
+    headAt = rows.findIndex((r, i) => i < 40 && hasItem(r));
+    if (headAt < 0) throw userErr(`A linha ${BOQ_HEAD_ROW} da aba ${sheet} não tem os nomes das colunas (falta "${BOQ_BASE.item}"). Não parece uma lista BoQ.`);
+    msgs.push({ level: "info", text: `Os nomes das colunas estão na linha ${headAt + 1}, não na ${BOQ_HEAD_ROW}.` });
+  }
   const head = rows[headAt].map(boqName);
-  const col = (name) => {
-    const n = boqName(name);
-    const exact = head.indexOf(n);
-    return exact >= 0 ? exact : head.findIndex((h) => h.startsWith(n + " ") || h.startsWith(n + "("));
-  };
+  const cItem = head.indexOf(boqName(BOQ_BASE.item));
   // O valor de um rótulo do alto da aba: a célula à direita dele.
   const labelIn = (list, labels) => {
     for (const r of list) {
@@ -534,68 +531,51 @@ function processBoq(grid, fileName, opt) {
   const doc = keyNum(top("su order no") ?? top("ordernumber"), dec);
   if (doc == null) msgs.push({ level: "info", text: "Sem o número do pedido (SU Order No ou Ordernumber): Sales Doc. fica em branco, e cada item é reconhecido pela lista (o nome do arquivo sem a revisão) e pelo SAP POS Number." });
 
-  const cItem = col(BOQ_BASE.item), cMat = col(BOQ_BASE.material), cQty = col(BOQ_BASE.qty), cLen = col("Module Length (ML)");
-  const chars = BOQ_CHARS.map(([code, name, mult]) => ({ code, at: col(name), mult }));
-  const missing = [[BOQ_BASE.material, cMat], [BOQ_BASE.qty, cQty], ...BOQ_CHARS.map(([, name], i) => [name, chars[i].at])]
-    .filter(([, at]) => at < 0).map(([name]) => name);
-  if (missing.length) msgs.push({ level: "warn", text: "Colunas não encontradas na lista (ficam em branco): " + [...new Set(missing)].join(", ") + "." });
-
-  // As outras colunas da lista também vêm, com o nome da lista ("System Type", "Conveyor Speed (v)"): a lista de
-  // colunas das listas BoQ (Ajustes) escolhe quais vão para o consolidado. As que já viram colunas do SAP não se repetem.
-  const mappedAt = new Set([cItem, cMat, cQty, ...chars.map((c) => c.at)]);
-  const taken = new Set([...BASE_COLS, ...BOQ_CHARS.map(([code]) => code), LENGTH].map(canon));
-  const others = [];
+  // Todas as colunas da linha dos nomes, com o nome que têm na lista. Um nome repetido ganha (2), (3); um nome igual a
+  // uma coluna que o app monta (Item, Sales Doc. ...) ganha "(lista)".
+  const taken = new Set(BASE_COLS.map(canon));
+  const cols = [];
   const names = new Set();
   rows[headAt].forEach((h, j) => {
-    const name = String(h ?? "").replace(/\s+/g, " ").trim();
-    if (!name || mappedAt.has(j) || taken.has(canon(name)) || names.has(boqName(name))) return;
-    names.add(boqName(name));
-    others.push({ at: j, name });
+    let name = String(h ?? "").replace(/\s+/g, " ").trim();
+    if (!name) return;
+    if (taken.has(canon(name))) name += " (lista)";
+    let unique = name, n = 2;
+    while (names.has(unique.toLowerCase())) unique = `${name} (${n++})`;
+    names.add(unique.toLowerCase());
+    cols.push({ at: j, name: unique, sum: BOQ_SUMMED.includes(boqName(h)) });
   });
+  const valueOf = (v) => (blank(v) ? null : typeof v === "string" ? v.trim() : v);
 
   const rev = boqRev(fileName);
   const out = [];
-  const used = new Set();
   // Um SAP POS Number em várias linhas (na BoQ_Grouped, o primeiro com a quantidade e os outros com 0; na BoQ, uma
-  // linha por posição do layout): fica uma linha só, com a quantidade somada e o resto da primeira que tem.
+  // linha por posição do layout): fica uma linha só; Qty of Modules e Module Length (ML) somam, o resto vem da
+  // primeira linha que tem.
   const byItem = new Map();
   let repeated = 0;
   for (let i = headAt + 1; i < rows.length; i++) {
     const r = rows[i] || [];
     const item = keyNum(r[cItem], dec);
     if (item == null) continue;
-    const qty = cQty < 0 ? null : qtyOf(r[cQty], dec);
-    const ml = cLen < 0 || blank(r[cLen]) ? null : parseNum(r[cLen], dec);
     const prev = byItem.get(String(item));
-    if (prev) {
-      repeated++;
-      if (typeof qty === "number") prev["Order Quantity"] = (typeof prev["Order Quantity"] === "number" ? prev["Order Quantity"] : 0) + qty;
-      if (prev.Material == null && cMat >= 0) prev.Material = textOf(r[cMat], dec);
-    }
+    if (prev) repeated++;
     const g = prev || { "Sales Doc.": doc, "Item": item, "Created On": created, "Arquivo Origem": fileName, "SOrg.": null,
-      "Material": cMat < 0 ? null : textOf(r[cMat], dec), "Order Quantity": qty, c: new Map(), rev };
-    for (const ch of chars) {
-      if (ch.at < 0 || blank(r[ch.at]) || g.c.has(ch.code)) continue;
-      let v = r[ch.at];
-      if (ch.mult) { const n = parseNum(v, dec); if (n != null) v = n * ch.mult; }
-      g.c.set(ch.code, textOf(v, dec));
-      used.add(ch.code);
+      "Material": null, "Order Quantity": null, c: new Map(), rev };
+    for (const col of cols) {
+      const v = valueOf(r[col.at]);
+      if (v == null) continue;
+      if (col.sum && prev) {
+        const a = parseNum(g.c.get(col.name), dec), b = parseNum(v, dec);
+        if (a != null && b != null) { g.c.set(col.name, Number((a + b).toPrecision(15))); continue; }
+      }
+      if (!g.c.has(col.name)) g.c.set(col.name, col.sum ? parseNum(v, dec) ?? v : v);
     }
-    for (const o of others) {
-      if (blank(r[o.at]) || g.c.has(o.name)) continue;
-      g.c.set(o.name, textOf(r[o.at], dec));
-      used.add(o.name);
-    }
-    if (ml != null) g.len = (g.len || 0) + ml;
     if (!prev) { byItem.set(String(item), g); out.push(g); }
   }
-  // Length em metros: a soma da coluna Module Length (ML) de cada posição (a lista dá em mm) ÷ 1000.
-  for (const g of out) if (g.len != null) { g.c.set(LENGTH, Number((g.len / 1000).toPrecision(15))); used.add(LENGTH); }
-  // CC_VBAP_KWMENG é a mesma quantidade (Qty of Modules): fica com a soma também.
-  for (const g of out) if (g.c.has("CC_VBAP_KWMENG") && g["Order Quantity"] != null) g.c.set("CC_VBAP_KWMENG", textOf(g["Order Quantity"], dec));
-  if (repeated) msgs.push({ level: "info", text: `${repeated.toLocaleString("pt-BR")} ${repeated === 1 ? "linha repete" : "linhas repetem"} um SAP POS Number de outra linha da aba: cada posição fica numa linha só, com a Qty of Modules somada.` });
+  if (repeated) msgs.push({ level: "info", text: `${repeated.toLocaleString("pt-BR")} ${repeated === 1 ? "linha repete" : "linhas repetem"} um SAP POS Number de outra linha da aba: cada posição fica numa linha só, com Qty of Modules e Module Length (ML) somadas.` });
   if (!out.length) msgs.push({ level: "warn", text: `Nenhuma linha com "${BOQ_BASE.item}" preenchido.` });
-  return { rows: out, chars: [...chars.map((c) => c.code), LENGTH, ...others.map((o) => o.name)].filter((c) => used.has(c)), msgs };
+  return { rows: out, chars: cols.map((c) => c.name), msgs };
 }
 
 // Junta todos os arquivos e aplica a ordem de colunas (Combinado + Reordered Columns). Um item (rowKey) fica numa
@@ -627,14 +607,12 @@ function combine(parts, s, kind) {
   const charOrder = [];
   const seen = new Set();
   for (const p of parts) for (const c of p.chars) if (!seen.has(c)) { seen.add(c); charOrder.push(c); }
-  const existing = new Set([...BASE_COLS, ...charOrder]);
   if (!kind) kind = parts.some((p) => p.rows.some((r) => r.rev !== undefined)) ? "boq" : "sap";
-  const { columns, extras: all } = columnsOf(s, kind);
-  const list = kind === "boq" ? withLength(columns) : columns;
-  const listed = new Set(list);
-  const cols = list.filter((c) => existing.has(c));
-  const extras = charOrder.filter((c) => !listed.has(c) && !BASE_COLS.includes(c));
-  if (all) cols.push(...extras);
+  const base = baseOf(kind);
+  const present = [...base, ...charOrder.filter((c) => !base.includes(c))];
+  const { order, hidden } = columnsOf(s, kind);
+  const cols = arrange(present, order, hidden);
+  const extras = [];
   const notes = [];
   if (merged) notes.push(`${merged.toLocaleString("pt-BR")} ${merged === 1 ? "linha era de um item que já veio" : "linhas eram de itens que já vieram"} em outra linha ou outro arquivo (mesmo Sales Doc. e Item) e ${merged === 1 ? "foi juntada" : "foram juntadas"} a ela: cada item fica numa linha só, e o que uma linha não tinha veio da outra.`);
   for (const files of revisions.values()) {
@@ -642,7 +620,7 @@ function combine(parts, s, kind) {
     const names = [...files].sort((a, b) => boqRev(b) - boqRev(a));
     notes.push(`A lista ${names[0]} está em ${files.size} revisões na pasta. Vale a mais nova (${names[0]}); as outras (${names.slice(1).join(", ")}) só completam o que ela não tem.`);
   }
-  return { cols, rows, extras, notes, chars: charOrder };
+  return { cols, rows, extras, notes, chars: charOrder, present };
 }
 
 const cellValue = (row, col) => (BASE_COLS.includes(col) ? row[col] : row.c.get(col)) ?? null;
@@ -747,7 +725,7 @@ function sampleBytes(XLSX, aoa) {
 }
 
 const api = {
-  DEFAULT_COLUMNS, BASE_COLS, NUM_COLS, SAMPLE_FILES, SAMPLE_BOQ, BOQ_SHEET, BOQ_SOURCES, defaultSettings, columnsOf, canon, cleanColumns, withLength, LENGTH,
+  DEFAULT_COLUMNS, BASE_COLS, BOQ_KEYS, KEY_COLS, NUM_COLS, SAMPLE_FILES, SAMPLE_BOQ, BOQ_SHEET, BOQ_HEAD_ROW, defaultSettings, columnsOf, baseOf, arrange, canon, cleanColumns,
   fmtNum, parseNum, toSerial, serialToText, readWorkbook, readError, tableFromAoa, decodeTable, processSheet, processBoq,
   combine, keyPart, rowKey, boqList, boqRev, cellValue, displayValue, exportTable, delimited, sampleBytes
 };

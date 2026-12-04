@@ -6,8 +6,8 @@ cada característica (`Internal char no.`) em uma coluna e junta tudo em uma tab
 uma linha por item de ordem de venda.
 
 Lê também as **listas BoQ** (`Sales BoQ List .xlsm`), que já vêm organizadas, um item por linha: aba **Listas BoQ**
-na barra lateral. Cada tipo tem a sua planilha e a sua lista de colunas; os dois só gravam na mesma planilha se você
-pedir (veja "Uma planilha para cada aba" abaixo).
+na barra lateral. Os dois são totalmente separados: cada um tem a sua planilha, a sua lista de colunas e as suas
+escolhas de gráfico (veja "SAP e listas BoQ separados" abaixo).
 
 Mesmo formato do `mqtt-panel` e do `FatorImportacao`: um executável só, baixado de `dist/`,
 sem instalador e sem privilégio de administrador.
@@ -105,8 +105,8 @@ arquivos de origem e da planilha da aba:
 - Na planilha: a linha do item sai, a célula fica em branco, a coluna sai. A coluna excluída também sai da lista de
   colunas do processo (Ajustes).
 - O item que está em mais de um arquivo (as revisões de uma lista) sai de todos, senão voltaria na próxima leitura.
-- Sales Doc., Item e Arquivo Origem não se excluem sozinhas (dizem de qual item é a linha); nas listas, Created On,
-  SOrg. e Length também não (vêm do alto da aba ou são conta do app).
+- Sales Doc., Item e Arquivo Origem não se excluem sozinhas (dizem de qual item é a linha); nas listas, Created On
+  também não (vem da Order Date, no alto da aba).
 - O app pergunta antes, dizendo os arquivos que mudam, e guarda uma cópia de cada um em
   `%APPDATA%\ConsolidadorCBA\copias\<data e hora>`. Um arquivo aberto no Excel não é mudado: feche e exclua de novo.
 
@@ -148,8 +148,7 @@ Mesma lógica do `ConsolidadoPath.xlsx` do Fator de Importação:
   Serve também para preencher, nos itens já gravados, uma coluna que você acabou de pôr na lista.
 - Uma característica só existe nos itens daquele tipo de produto: as AT_MCP2_ da lista padrão são dos
   transportadores (materiais AT-RM…); rolos (RD-…) e motores (MC-…) têm outras, como RD_RL_LEN_M ou RD_TU_MAT. Num
-  item que não é transportador, essas colunas ficam em branco porque o SAP não tem o valor. Para ver as de outro
-  tipo, marque os códigos em Ajustes > Colunas de cada processo e regrave.
+  item que não é transportador, essas colunas ficam em branco porque o SAP não tem o valor.
 - Com a planilha aberta no Excel, o Windows não deixa gravar: o app avisa para fechar.
 - A planilha e a cópia `.bak` são ignoradas se estiverem dentro da pasta DadosCBA.
 - Se a aba é a saída de uma **consulta do Power Query** (Dados > Obter Dados, carregada numa tabela), o card avisa.
@@ -165,14 +164,16 @@ os gráficos do Power BI **KPI GHG - 2026** (*DASHBOARD - TECHNICAL FIGURES MCP 
 campo, filtro, cor e rótulo de cada visual do `.pbix`. Ele também usa os tipos que a consulta do Power BI dá às colunas
 da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
 
-- Em cima, os totais de **antes → depois**: linhas, Order Quantity, Total Length, itens completados e atualizados.
+- Em cima, os totais de **antes → depois**: linhas, Order Quantity (Qty of Modules nas listas), Total Length, itens
+  completados e atualizados.
 - **Planilha hoje / Depois de gravar** troca os gráficos entre a planilha como está e como ela ficaria. O gráfico que
   muda ao gravar fica com borda preta, fundo amarelo claro e o quanto muda no título.
 - Ao lado, **o que muda** em cada gráfico, categoria por categoria (passar o mouse destaca o gráfico; clicar leva até ele).
 - **Gravar** grava de verdade, como o botão amarelo.
 - Como no Power BI, o painel conta todas as linhas da aba, então um item em duas linhas conta duas vezes. O Total
-  Length é a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas linhas das listas
-  BoQ, a coluna Length delas (a soma da Module Length (ML), já em metros).
+  Length é, de começo, a coluna calculada `lenght` do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas listas
+  BoQ, a soma da **Module Length (ML)** ÷ 1000 (a lista dá em mm). Clicando no gráfico do Total Length você escolhe
+  qual coluna ele soma (veja abaixo).
 - Ficaram de fora só as partes que não aparecem ou não funcionam no `.pbix`: as três segmentações estão escondidas
   atrás dos gráficos, e alguns filtros apontam para tabelas que não existem mais no modelo (CBA, Sales Orders). O
   "Power Drum Moto" é uma pizza branca sem rótulo também no Power BI: o valor aparece passando o mouse.
@@ -182,14 +183,23 @@ da tabela List1: Curve Angle `15,2` vira 15, por exemplo.
 Como no Power BI, **clicar num gráfico** abre do lado o painel **Visualizações**:
 
 - **Tipo de gráfico**: Pizza, Rosca, Colunas, Barras, Treemap ou Funil.
-- **Eixo**: a coluna da List1 que o gráfico mostra (as características AT_MCP2, Material, Created On por mês, Arquivo
-  Origem, SOrg., KWMENG, Module Length). Na coluna do próprio visual vale o filtro do `.pbix`; numa outra, o gráfico
-  mostra todos os valores, e **Mostrar (Em branco)** inclui as linhas sem valor. Colunas com muitos valores mostram os
-  15 maiores e "Outros".
-- **Valores**: Soma de Order Quantity, como no relatório. O Total Length é uma medida e não muda.
-- **Voltar ao gráfico do Power BI** desfaz a escolha. Esc fecha o painel.
+- **Eixo**: qualquer coluna da planilha da aba. No SAP, primeiro as da List1 (as características AT_MCP2, Material,
+  Created On por mês, Arquivo Origem, SOrg., KWMENG, Module Length) e depois as outras; nas listas BoQ, todas as
+  colunas da lista, com o nome delas. Na coluna do próprio visual do SAP vale o filtro do `.pbix`; numa outra, o
+  gráfico mostra todos os valores, e **Mostrar (Em branco)** inclui as linhas sem valor. Colunas com muitos valores
+  mostram os 15 maiores e "Outros".
+- **Valores**: Soma de Order Quantity, como no relatório; nas listas BoQ, Soma de Qty of Modules.
+- **Total Length**: escolha a **coluna somada** (qualquer coluna da planilha da aba) e se a soma é **dividida por 1000**
+  (mm → metros). Sem escolha, vale a conta de cada aba (acima).
+- **Voltar ao gráfico do Power BI** (ou **Voltar ao padrão**, no Total Length) desfaz a escolha. Esc fecha o painel.
 
-A escolha vale no Conferir e no Painel e fica guardada nos ajustes.
+A escolha vale no Conferir e no Painel e fica guardada nos ajustes, separada para cada aba: o que você escolhe nos
+gráficos das listas BoQ não muda os do SAP.
+
+Nas listas BoQ, cada gráfico começa pela coluna da lista equivalente à do SAP (Pitch → Pitch (P), BF → Between Frames
+(BF), Control Cards → Control Card Abbreviation, Sensor Type → Sensor Supplier…), sem o filtro do `.pbix`, que é feito
+para os valores do SAP. Os números de cima vêm de SAP Material Number (os 18 materiais AT), Motor Voltage (Main Drive)
+(24 V) e Sensor Supplier (P+F e SICK), somando Qty of Modules.
 
 ### Painel
 
@@ -199,51 +209,38 @@ módulos dos 18 materiais AT, Voltage RD 24 V, sensores P+F e SICK e o Total Len
 
 ### Colunas de cada processo
 
-Em **Ajustes > Colunas de cada processo**, **Arquivos do SAP** e **Listas BoQ** têm cada um a sua lista: o que vai
-para a tabela, a planilha e as cópias quando a leitura é daquele tipo. Ajustes abre na lista da aba que está aberta.
+Em **Ajustes > Colunas de cada processo**, **Arquivos do SAP** e **Listas BoQ** têm cada um a sua lista. Ela mostra
+**todas as colunas que os arquivos da aba trazem**, e só elas, todas marcadas de começo. Ajustes abre na lista da aba
+que está aberta.
 
-- Uma caixinha por coluna. Em cima, as marcadas, na ordem do Excel; as setas mudam a ordem. Embaixo, as outras que os
-  arquivos daquele processo trouxeram: as características do SAP, ou as colunas das listas BoQ. A busca filtra, e
-  **Marcar as que aparecem** marca de uma vez as que a busca mostra (por exemplo todas as `AT_MCP2_RD`).
-- Nas listas BoQ, as colunas que viram colunas do SAP mostram de onde vêm (`AT_MCP2_MOD_LEN_M ← Module Length (ML)`).
-  Qualquer outra coluna da lista também pode entrar, com o nome dela (System Type, Conveyor Speed (v)…).
-- **Incluir também as não marcadas** é de cada processo: todas as colunas dos arquivos daquele tipo entram, as não
-  marcadas no fim.
-- **Voltar à lista padrão** desfaz só a lista do processo escolhido; **Editar a lista como texto** serve para colar uma
-  lista pronta.
-- Na primeira vez, a lista das listas BoQ começa igual à do SAP (até a 1.6 era uma só).
-- Para organizar a planilha, a ordem do app é a lista do SAP e depois o que só a das listas BoQ tem, seja qual for a
-  aba aberta.
+- Arquivos do SAP: as colunas da aba Data (Sales Doc., Item, Created On, Arquivo Origem, SOrg., Material, Order
+  Quantity) e cada característica que os arquivos têm.
+- Listas BoQ: todas as colunas da linha 5 da lista, com o nome que têm na lista, mais Sales Doc. (SU Order No), Item
+  (SAP POS Number), Created On (Order Date) e Arquivo Origem.
+- Desmarcar tira a coluna da tabela, da planilha e das cópias; as setas mudam a ordem. **Marcar todas** e **Desmarcar
+  todas** valem para as que a busca mostra. Sales Doc. e Item ficam sempre (sem elas o app não sabe se o item já está
+  gravado). Uma coluna que aparecer depois num arquivo novo entra marcada, no fim.
+- **Voltar ao padrão** desfaz a ordem e as desmarcadas só da lista escolhida.
+- Para organizar a planilha, a ordem do app é a lista da aba aberta; as colunas desmarcadas que estiverem na planilha
+  contam como diferença e saem ao organizar.
 
-Nas listas BoQ a coluna **Length** é a soma da coluna **Module Length (ML)** da lista (a coluna I), posição por
-posição: quando um SAP POS Number aparece em várias linhas, os ML delas somam. Ela fica sempre na lista das listas BoQ,
-logo depois de AT_MCP2_MOD_LEN_M, em **metros** (a lista dá o ML em mm; o app divide por 1000). Nos arquivos do SAP não há Length: o comprimento é
-feito à mão na planilha.
+### SAP e listas BoQ separados
 
-### Uma planilha para cada aba
+Os arquivos do SAP e as listas BoQ não têm nada em comum:
 
-Os arquivos do SAP e as listas BoQ gravam cada um na sua planilha, e o que é feito numa aba (Gravar, Regravar,
-Conferir, Painel) é só daquela aba: os dados de uma não entram na outra sem você pedir. Mesmo com as duas juntas na mesma
-planilha, os gráficos do Conferir e do Painel de cada aba usam só as linhas dela (Arquivo Origem de uma Sales BoQ List
-nas listas, as outras no SAP): o Total Length das listas é a soma da coluna Length delas. E só os Excel marcados na barra
-lateral da aba entram nos gráficos. As cores são só o amarelo do relatório (#FFDD00), preto e três cinzas bem afastados; quando há mais categorias, as seguintes ganham texturas em preto e cinza (listras, pontos, xadrez), para nenhuma fatia ficar parecida com a vizinha.
-
-Se você escolher para uma aba a planilha que a outra já usa, o app pergunta: **Deseja adicionar os dados das 2
-operações juntos nessa planilha?** Sim: as duas gravam juntas, sem item duplicado (o SAP vale mais que a lista BoQ). Não:
-nada muda, e você escolhe outra planilha. Juntas, **Ajustes > Gravação na planilha** mostra a chave **Arquivos do SAP
-e listas BoQ na mesma planilha**, que separa de novo.
-
-Até a 1.9.1 as duas abas usavam uma planilha só. Na primeira vez que a aba Listas BoQ abre na 1.9.2, o app faz a mesma
-pergunta sobre essa planilha.
+- Cada aba grava na **sua planilha**. O app não deixa escolher para uma aba a planilha da outra. Quem tinha as duas
+  na mesma planilha (até a 1.14) vê, na aba Listas BoQ, um aviso para escolher outra planilha para as listas.
+- O que é feito numa aba (Gravar, Regravar, Conferir, Painel, Ver no gráfico, Excluir) é só daquela aba.
+- Cada aba tem a sua lista de colunas e as suas escolhas de gráfico.
+- Os gráficos de cada aba usam só as linhas dela e só os Excel marcados na barra lateral. As cores são só o amarelo
+  do relatório (#FFDD00), preto e três cinzas bem afastados; quando há mais categorias, as seguintes ganham texturas em
+  preto e cinza (listras, pontos, xadrez), para nenhuma fatia ficar parecida com a vizinha.
 
 ### Sem itens duplicados
 
 - Cada item (Sales Doc. + Item) fica numa linha só, na tabela e na planilha. Se o mesmo item veio em mais de um
   arquivo (dois meses do SAP, duas revisões de uma lista), as linhas são juntadas: vale a primeira do SAP, ou a
   revisão mais nova da lista, e o que ela não tem vem das outras. Erros e avisos diz quantas foram juntadas.
-- O **SAP vale mais que uma lista BoQ**: um item que está na planilha vindo de uma lista e aparece no SAP recebe os
-  valores do SAP (o botão diz **Atualizar N itens**); o que só a lista tinha fica. Já uma lista nunca muda o que veio
-  do SAP, nem com Regravar: só preenche o que estiver em branco.
 - Uma **revisão mais nova da mesma lista** (REV04 depois da REV03) atualiza os itens dela; a mais velha não volta por
   cima da nova.
 
@@ -254,22 +251,20 @@ pergunta sobre essa planilha.
   2. senão, a **BoQ_Grouped** (com mais de uma, a mais nova pela data e hora no nome, `BoQ_Grouped_02072026 145339`);
   3. senão, a aba **BoQ**.
   As outras (BoQ_Checked, Sheet1…) não entram. Erros e avisos diz qual aba foi lida em cada arquivo.
-- O cabeçalho é a linha que tem **SAP POS Number** e as colunas são achadas pelo nome, então uma coluna nova no meio
-  não atrapalha. Entram todas as linhas com SAP POS Number (transportadores, suportes, ferramentas). Um SAP POS Number
-  em várias linhas (na BoQ_Grouped, o primeiro com a quantidade e os outros com 0) fica numa linha só, com a **Qty of
-  Modules somada**.
+- Os nomes das colunas estão na **linha 5**. Se uma lista tiver as linhas de cima diferentes e a linha 5 não tiver
+  **SAP POS Number**, vale a primeira linha que tem, e Erros e avisos diz qual foi.
+- **Todas as colunas** da linha 5 entram, com o nome que têm na lista (System Type, Module Length (ML), Pitch (P)…),
+  sem virar códigos do SAP e sem nenhuma coluna calculada. Um nome repetido ganha (2), (3); um nome igual a uma coluna
+  que o app monta (Item, Sales Doc.…) ganha "(lista)".
+- Entram todas as linhas com SAP POS Number (transportadores, suportes, ferramentas). Um SAP POS Number em várias
+  linhas (na BoQ_Grouped, o primeiro com a quantidade e os outros com 0) fica numa linha só: **Qty of Modules** e
+  **Module Length (ML)** somam, e as outras colunas ficam com o valor da primeira linha que tem.
 - Do alto da aba, o valor ao lado de cada rótulo. **Created On** é a **Order Date**, a data de todas as linhas da
   lista (data do Excel ou texto `7/2/2026`, dia/mês/ano). Se a aba lida não tiver, vale a Order Date de outra aba do
   arquivo; sem nenhuma, a data de **Updated**, com um aviso. **Sales Doc.** é o **SU Order No**
   (ou o **Ordernumber**); vazio, fica em branco, e o item é reconhecido pelo nome da lista sem a revisão
-  (`Obra_Sales_BoQ_List_R15_REV03.xlsm` e `..._REV04.xlsm` são a mesma lista) mais o SAP POS Number. **SOrg.** fica em
-  branco. **Arquivo Origem** é o nome do arquivo.
-- Colunas: Item ← SAP POS Number; Material e CC_VBAP_MATNR ← SAP Material Number; Order Quantity e CC_VBAP_KWMENG
-  ← Qty of Modules; AT_MCP2_MOD_LEN_M ← Module Length; AT_MCP2_PIT_M ← Pitch; AT_MCP2_BTF_LEN_M ← Between Frames;
-  AT_MCP2_BLT_TYP ← Belt Type; AT_MCP2_FKT_ANG ← Function Angle; AT_MCP2_RD_POW_M ← Motor Power (Main Drive) e
-  AT_MCP2_MOT_POW_M ← Motor Power (Motor Type 2), de kW para W como no SAP (0,035 → 35); AT_MCP2_GEA_01_RAT ← Gear
-  Ratio; AT_MCP2_RD_VOT ← Motor Voltage; AT_MCP2_CTR_CRD_TYP ← Control Card Abbreviation; AT_MCP2_RD_INT_TYP ←
-  Electrical Interfaces; AT_MCP2_SEN_SPLR_01 ← Sensor Supplier.
+  (`Obra_Sales_BoQ_List_R15_REV03.xlsm` e `..._REV04.xlsm` são a mesma lista) mais o SAP POS Number. **Item** é o
+  SAP POS Number. **Arquivo Origem** é o nome do arquivo.
 
 ### Uma planilha que já existe (feita à mão ou pela consulta antiga)
 
@@ -285,11 +280,9 @@ pergunta sobre essa planilha.
   (como uma coluna Obs) ficam depois das do app, com os dados. Pedido, item e quantidade viram números, e
   Created On vira data. Uma Tabela do Excel na aba é refeita com o mesmo nome. Antes, a cópia `.bak.xlsx`
   (se estiver ligada nos Ajustes).
-- **Incluir também as não marcadas** (da lista do processo aberto) também vale para organizar. Ligado, as características dos arquivos que
-  não estão na lista entram na planilha como colunas. Desligado, as que já estiverem lá (gravadas quando estava
-  ligado) contam como diferença, e organizar tira essas colunas, com os dados delas, deixando só as da lista de
-  Ajustes. A confirmação diz quantas saem. Colunas escritas à mão, como uma Obs, não são características dos arquivos
-  e ficam.
+- As colunas desmarcadas em Ajustes que estiverem na planilha contam como diferença, e organizar tira essas colunas,
+  com os dados delas. A confirmação diz quantas saem. Colunas escritas à mão, como uma Obs, não são colunas dos
+  arquivos e ficam.
 - Uma Tabela do Excel que começa no cabeçalho cresce junto quando o app grava linhas novas.
 
 ### Escolher quais arquivos entram

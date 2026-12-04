@@ -634,6 +634,9 @@ li[aria-selected="true"] .spinner { border-color: rgba(127, 127, 127, .4); borde
 .col-list li { display: flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 13px; border-bottom: 1px solid var(--line-2); }
 .col-list li.sub { padding: 10px 12px 4px; font-size: 11px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .6px; border-bottom: 0; }
 .col-list li.note { color: var(--ink-2); font-size: 12px; border-bottom: 0; }
+.col-list li.off .name { color: var(--ink-2); text-decoration: line-through; }
+.viz-select { display: flex; flex-direction: column; gap: 6px; }
+.viz-select select { height: 32px; border: 1px solid var(--field); border-radius: 8px; padding: 0 8px; background: var(--card); color: var(--ink); font-size: 13px; max-width: 100%; }
 .col-list label { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
 .col-list input[type="checkbox"] { accent-color: var(--check); }
 .col-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

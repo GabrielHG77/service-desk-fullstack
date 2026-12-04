@@ -315,20 +315,12 @@
           </div>
           <ul class="col-list" id="col-list" aria-label="Colunas"></ul>
           <div class="col-actions">
-            <button class="link" type="button" id="col-mark" hidden>Marcar as que aparecem</button>
-            <button class="link" type="button" id="col-default">Voltar à lista padrão</button>
+            <button class="link" type="button" id="col-mark">Marcar todas</button>
+            <button class="link" type="button" id="col-unmark">Desmarcar todas</button>
+            <button class="link" type="button" id="col-default">Voltar ao padrão</button>
           </div>
         </div>
-        <p class="footer" id="col-footer">Marque as colunas que vão para o consolidado. As setas mudam a ordem.</p>
-        <div class="group">
-          <label class="row" for="opt-extras"><span id="extras-label">Incluir também as não marcadas</span><input class="switch" id="opt-extras" type="checkbox" role="switch"></label>
-        </div>
-        <p class="footer">Ligado, todas as colunas dos arquivos deste processo entram: as marcadas na ordem da lista, as outras no fim.</p>
-        <details class="col-text">
-          <summary>Editar a lista como texto</summary>
-          <div class="group"><textarea id="opt-columns" rows="8" spellcheck="false" aria-label="Colunas, uma por linha"></textarea></div>
-          <p class="footer">Uma por linha, na ordem em que vão para o Excel. Serve para colar uma lista pronta.</p>
-        </details>
+        <p class="footer" id="col-footer">Todas as colunas que os arquivos trazem. Desmarque as que não vão para o consolidado; as setas mudam a ordem.</p>
       </section>
       <section class="form-section">
         <h4>Aparência</h4>
@@ -375,9 +367,6 @@
           <label class="row" for="opt-backup"><span>Guardar uma cópia .bak antes de gravar</span><input class="switch" id="opt-backup" type="checkbox" role="switch"></label>
         </div>
         <p class="footer">Desligado, o app grava direto na sua planilha e não cria nenhum outro arquivo. Ligado, antes de cada gravação a versão anterior fica em &lt;nome&gt;.bak.xlsx, para voltar atrás se algo der errado.</p>
-        <div class="group" id="juntas-group" hidden>
-          <label class="row" for="opt-juntas"><span>Arquivos do SAP e listas BoQ na mesma planilha</span><input class="switch" id="opt-juntas" type="checkbox" role="switch"></label>
-        </div>
       </section>
       <section class="form-section">
         <div class="group"><button class="row-button" type="button" data-action="reset-settings">Restaurar padrão</button></div>

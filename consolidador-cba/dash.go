@@ -2,7 +2,7 @@ package main
 
 // Conferir sem gravar: the window draws the Power BI dashboard (KPI GHG 2026, which reads the table List1 of the
 // consolidated spreadsheet) twice, from the spreadsheet as it is and as it would be after Gravar. The program sends
-// both as tables with only the columns the dashboard reads.
+// both as tables with every column of the data sheet (the charts can show any of them).
 
 import (
 	"errors"
@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// dashColumns are the columns of List1 the dashboard's charts use or can be switched to, plus the key and the file to
-// tell items apart.
+// dashColumns are the columns of List1 the dashboard's charts use: a column of the sheet with one of these names (or
+// another name for it, as canon sees it) goes with this name. Every other column goes with the name it has.
 var dashColumns = []string{"Sales Doc.", "Item", "Arquivo Origem", "Created On", "SOrg.", "Material", "Order Quantity", "CC_VBAP_MATNR",
 	"CC_VBAP_KWMENG", "AT_MCP2_BTF_LEN_M", "AT_MCP2_PIT_M", "AT_MCP2_CTR_CRD_TYP", "AT_MCP2_MOT_POW_M", "AT_MCP2_FKT_ANG",
 	"AT_MCP2_GEA_01_RAT", "AT_MCP2_RD_POW_M", "AT_MCP2_RD_VOT", "AT_MCP2_RD_INT_TYP", "AT_MCP2_SEN_SPLR_01",
@@ -29,7 +29,7 @@ type dashTable struct {
 // dashOf reads the data sheet of a workbook (the one readPlanilha finds) for the dashboard. No workbook (nil) or no
 // data sheet gives an empty table.
 func dashOf(data []byte) (dashTable, error) {
-	t := dashTable{Cols: dashColumns, Rows: [][]any{}}
+	t := dashTable{Cols: []string{}, Rows: [][]any{}}
 	if len(data) == 0 {
 		return t, nil
 	}
@@ -60,17 +60,25 @@ func dashOf(data []byte) (dashTable, error) {
 				return true
 			}
 			headerRow = n
-			byName := map[string]int{}
-			for i, c := range dashColumns {
-				byName[canon(c)] = i
+			known := map[string]string{}
+			for _, c := range dashColumns {
+				known[canon(c)] = c
 			}
 			at = make([]int, len(cols))
-			taken := map[int]bool{}
+			taken := map[string]bool{}
 			for j, h := range cols {
 				at[j] = -1
-				if i, ok := byName[canon(h)]; ok && h != "" && !taken[i] {
-					at[j], taken[i] = i, true // the first column with the name, as Gravar sees it
+				k := canon(h)
+				if h == "" || taken[k] {
+					continue // the first column with the name, as Gravar sees it
 				}
+				name := h
+				if n, ok := known[k]; ok {
+					name = n
+				}
+				taken[k] = true
+				at[j] = len(t.Cols)
+				t.Cols = append(t.Cols, name)
 			}
 			return false
 		})
@@ -85,7 +93,7 @@ func dashOf(data []byte) (dashTable, error) {
 			if n <= headerRow || !anyFilled(row) {
 				return true
 			}
-			out := make([]any, len(dashColumns))
+			out := make([]any, len(t.Cols))
 			for _, c := range row {
 				if c.col < len(at) && at[c.col] >= 0 && !c.blank() {
 					out[at[c.col]] = c.json()

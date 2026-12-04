@@ -71,6 +71,41 @@ const FIELDS = [
   ["AT_MCP2_MOD_LEN_M", "Module Length"]
 ];
 const FIELD_LABEL = Object.fromEntries(FIELDS);
+
+// Nas listas BoQ cada visual mostra, de começo, a coluna da lista equivalente à do SAP, com o nome da lista e sem o
+// filtro do .pbix (feito para os valores do SAP). A pessoa pode escolher qualquer outra coluna da lista.
+const BOQ_EQUIV = {
+  CC_VBAP_MATNR: "SAP Material Number", Material: "SAP Material Number", AT_MCP2_CTR_CRD_TYP: "Control Card Abbreviation",
+  AT_MCP2_PIT_M: "Pitch (P)", AT_MCP2_RD_POW_M: "Motor Power (Main Drive)", AT_MCP2_MOT_POW_M: "Motor Power (Motor Type 2)",
+  AT_MCP2_FKT_ANG: "Function Angle", AT_MCP2_GEA_01_RAT: "Gear Ratio (Main Drive)", AT_MCP2_BTF_LEN_M: "Between Frames (BF)",
+  AT_MCP2_RD_VOT: "Motor Voltage (Main Drive)", AT_MCP2_RD_INT_TYP: "Electrical Interfaces", AT_MCP2_SEN_SPLR_01: "Sensor Supplier",
+  AT_MCP2_BLT_TYP: "Belt Type", CC_VBAP_KWMENG: "Qty of Modules", AT_MCP2_MOD_LEN_M: "Module Length (ML)", "Order Quantity": "Qty of Modules"
+};
+const loose = (v) => String(v ?? "").replace(/\[[^\]]*\]|:/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+// A coluna da tabela com esse nome (sem diferença de maiúsculas; "Pitch" acha "Pitch (P)").
+function findCol(cols, name) {
+  if (!name || !cols) return null;
+  const n = loose(name);
+  return cols.find((c) => loose(c) === n) || cols.find((c) => loose(c).startsWith(n + " ") || loose(c).startsWith(n + "(")) || null;
+}
+const isBoq = (t) => !!t && t.kind === "boq";
+// As colunas que um visual pode mostrar: no SAP as da List1 e depois as outras da planilha; nas listas BoQ, todas as
+// colunas da planilha das listas, com o nome que têm.
+function fieldsOf(table) {
+  const cols = (table && table.cols) || [];
+  if (isBoq(table)) return cols.map((c) => [c, c]);
+  return FIELDS.concat(cols.filter((c) => !FIELD_LABEL[c] && c !== "Sales Doc." && c !== "Item").map((c) => [c, c]));
+}
+// A coluna que os visuais somam: Order Quantity no SAP; Qty of Modules nas listas BoQ (sem ela, cada linha conta 1).
+function qtyColOf(table) { return isBoq(table) ? findCol(table.cols, "Qty of Modules") : "Order Quantity"; }
+// O Total Length: a soma da coluna escolhida (÷ 1000 se pedir) ou, sem escolha, a conta de cada aba: no SAP
+// AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas listas BoQ a Module Length (ML) ÷ 1000 (a lista dá em mm).
+function lengthOf(table, pick) {
+  const p = pick || {};
+  const cols = (table && table.cols) || [];
+  const col = p.col && cols.includes(p.col) ? p.col : isBoq(table) ? findCol(cols, "Module Length (ML)") : null;
+  return { col, div: col ? (typeof p.div1000 === "boolean" ? p.div1000 : isBoq(table)) : true, formula: !col };
+}
 const TYPES = [["pie", "Pizza"], ["donut", "Rosca"], ["column", "Colunas"], ["bars", "Barras"], ["treemap", "Treemap"], ["funnel", "Funil"]];
 const TOP = 15; // outra coluna com muitos valores: os 15 maiores e "Outros"
 
@@ -126,20 +161,24 @@ const catText = (v) => (v == null ? "(Em branco)" : String(v));
 
 // O que o visual mostra com a escolha da pessoa: a coluna dele (com o filtro do .pbix) ou outra (sem filtro, e sem
 // o "(Em branco)" a não ser que peça), e o tipo de gráfico.
-function effective(vis, pick) {
+function effective(vis, pick, table) {
   const p = pick || {};
-  const known = (c) => FIELDS.some((f) => f[0] === c);
-  const col = !vis.measure && p.col && known(p.col) ? p.col : vis.col;
-  const own = col === vis.col;
+  const boq = isBoq(table);
+  const fields = table ? fieldsOf(table) : FIELDS;
+  const known = (c) => fields.some((f) => f[0] === c);
+  const base = boq ? findCol(table.cols, BOQ_EQUIV[vis.col]) || BOQ_EQUIV[vis.col] || vis.col : vis.col;
+  const col = !vis.measure && p.col && known(p.col) ? p.col : base;
+  const own = !boq && col === vis.col;
+  const isBase = col === base;
   const type = !vis.measure && TYPES.some((t) => t[0] === p.type) ? p.type : vis.type;
-  const owner = own ? vis : VISUALS.find((v) => v.col === col && v.colors && v.labels !== false);
+  const owner = own ? vis : boq ? null : VISUALS.find((v) => v.col === col && v.colors && v.labels !== false);
   return {
     col, own, type, blank: !own && !!p.blank,
-    title: own || vis.measure ? vis.title : FIELD_LABEL[col] || col,
+    title: isBase || vis.measure ? vis.title : FIELD_LABEL[col] || col,
     colors: owner ? owner.colors : null,
     pct: own && vis.pct != null ? vis.pct : 1,
     labels: own ? vis.labels !== false : true,
-    changed: !vis.measure && (!own || type !== vis.type)
+    changed: !vis.measure && (!isBase || type !== vis.type)
   };
 }
 
@@ -153,33 +192,30 @@ function filterText(vis) {
   return "Sem filtro";
 }
 
-// Soma de Order Quantity por categoria do visual, com os filtros dele, da maior para a menor (como no .pbix).
-// O visual de Length soma a coluna calculada do Power BI: AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas linhas das
-// listas BoQ, a coluna Length (em metros: a soma da Module Length (ML) da lista ÷ 1000).
+// Soma de Order Quantity (nas listas BoQ, de Qty of Modules) por categoria do visual, com os filtros dele, da maior
+// para a menor (como no .pbix). O visual de Length soma a coluna de lengthOf.
 function aggregate(table, vis, pick) {
   const at = new Map(table.cols.map((c, i) => [c, i]));
-  const get = (r, c) => (at.has(c) ? r[at.get(c)] : null);
+  const get = (r, c) => (c != null && at.has(c) ? r[at.get(c)] : null);
   if (vis.measure === "lenght") {
+    const L = lengthOf(table, pick);
     let sum = null;
-    // Cada aba com a sua conta (table.kind, de ofKind): nas listas BoQ só a soma da coluna Length que o app grava; no
-    // SAP só AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000. Sem aba (tabela inteira), cada linha pela sua origem.
-    const kind = table.kind;
     for (const r of table.rows) {
-      const boqRow = kind ? kind === "boq" : /boq/i.test(String(get(r, "Arquivo Origem") ?? ""));
-      if (boqRow) {
-        const l = ptNum(get(r, "Length"));
-        if (l != null) sum = (sum || 0) + l;
-        if (kind) continue;
-        if (l != null) continue;
+      if (L.col) {
+        const n = ptNum(get(r, L.col));
+        if (n != null) sum = (sum || 0) + n;
+        continue;
       }
       const len = ptNum(modelValue("AT_MCP2_MOD_LEN_M", get(r, "AT_MCP2_MOD_LEN_M")));
       const q = modelValue("CC_VBAP_KWMENG", get(r, "CC_VBAP_KWMENG"));
       if (len == null || q == null) continue;
       sum = (sum || 0) + (len * q) / 1000;
     }
+    if (sum != null && L.col && L.div) sum = Number((sum / 1000).toPrecision(15));
     return sum == null ? [] : [{ key: "total", cat: null, value: sum }];
   }
-  const e = effective(vis, pick);
+  const e = effective(vis, pick, table);
+  const qcol = qtyColOf(table);
   const month = e.col === "Created On";
   const inc = e.own && vis.include && new Set(vis.include.map(litKey));
   const exc = e.own && vis.exclude && new Set(vis.exclude.map(litKey));
@@ -190,7 +226,7 @@ function aggregate(table, vis, pick) {
     else cat = modelValue(e.col, get(r, e.col));
     const k = month && cat ? "m:" + monthOf(get(r, e.col)) : keyOf(cat);
     if ((inc && !inc.has(k)) || (exc && exc.has(k)) || (!e.own && !e.blank && cat == null)) continue;
-    const q = modelValue("Order Quantity", get(r, "Order Quantity"));
+    const q = qcol ? modelValue("Order Quantity", get(r, qcol)) : 1;
     if (q == null) continue; // Sum ignora o vazio, e uma categoria só com vazios não aparece
     const prev = sums.get(k);
     if (prev) prev.value += q; else sums.set(k, { key: k, cat, value: q });
@@ -205,19 +241,34 @@ function aggregate(table, vis, pick) {
   return out;
 }
 
-// Linhas, soma de Order Quantity e o Length do painel, da tabela inteira.
-function totals(table) {
-  const qi = table.cols.indexOf("Order Quantity");
+// Linhas, soma de Order Quantity (Qty of Modules nas listas) e o Length do painel, da tabela inteira.
+function totals(table, picks = {}) {
+  const qi = table.cols.indexOf(qtyColOf(table));
   let qty = 0;
   for (const r of table.rows) qty += (qi >= 0 && modelValue("Order Quantity", r[qi])) || 0;
-  const len = aggregate(table, VISUALS.find((v) => v.measure === "lenght"));
+  const len = aggregate(table, VISUALS.find((v) => v.measure === "lenght"), picks.length);
   return { rows: table.rows.length, qty, length: len.length ? len[0].value : 0 };
 }
 
 const sumOf = (table, id) => aggregate(table, VISUALS.find((v) => v.id === id)).reduce((s, d) => s + d.value, 0);
-// Os números de cima do Painel: módulos dos 18 materiais AT, Voltage RD 24 V, sensores e o Length.
-function kpis(table) {
-  return { modules: sumOf(table, "materiais"), voltage: sumOf(table, "voltage"), sensors: sumOf(table, "sensor"), length: totals(table).length };
+// Os números de cima do Painel: módulos dos 18 materiais AT, Voltage RD 24 V, sensores (P+F e SICK) e o Length. Nas
+// listas BoQ, pelas colunas da lista: SAP Material Number, Motor Voltage (Main Drive) e Sensor Supplier.
+function kpis(table, picks = {}) {
+  const length = totals(table, picks).length;
+  if (!isBoq(table)) return { modules: sumOf(table, "materiais"), voltage: sumOf(table, "voltage"), sensors: sumOf(table, "sensor"), length };
+  const at = new Map(table.cols.map((c, i) => [c, i]));
+  const get = (r, c) => (c && at.has(c) ? r[at.get(c)] : null);
+  const qc = qtyColOf(table), mat = findCol(table.cols, "SAP Material Number"), vol = findCol(table.cols, "Motor Voltage (Main Drive)"),
+    sen = findCol(table.cols, "Sensor Supplier");
+  const mats = new Set(MATERIALS);
+  let modules = 0, voltage = 0, sensors = 0;
+  for (const r of table.rows) {
+    const q = qc ? ptNum(get(r, qc)) || 0 : 1;
+    if (mats.has(String(get(r, mat) ?? "").trim().toUpperCase())) modules += q;
+    if (ptNum(get(r, vol)) === 24) voltage += q;
+    if (/sick|p\s*\+\s*f|pepperl/i.test(String(get(r, sen) ?? ""))) sensors += q;
+  }
+  return { modules, voltage, sensors, length };
 }
 
 // O que muda em cada visual de antes para depois (com a coluna que cada um mostra): categorias com outro valor, as
@@ -237,7 +288,7 @@ function compare(before, after, picks = {}) {
     }
     changes.sort((p, q) => Math.abs(q.after - q.before) - Math.abs(p.after - p.before));
     const total = (m) => [...m.values()].reduce((s, d) => s + d.value, 0);
-    out.push({ id: vis.id, title: effective(vis, pick).title, measure: vis.measure, before: total(b), after: total(a), changes });
+    out.push({ id: vis.id, title: effective(vis, pick, after).title, measure: vis.measure, before: total(b), after: total(a), changes });
   }
   return out;
 }
@@ -626,7 +677,7 @@ const DRAW = { pie, donut: pie, column: columns, bars, bar, treemap, funnel };
 
 // Um visual desenhado em w × h px (só a área do gráfico, sem o título): o SVG e o que mostra.
 function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
-  const e = effective(vis, pick);
+  const e = effective(vis, pick, table);
   const data = aggregate(table, vis, pick);
   const spec = { ...e, labels: e.labels };
   let body = DRAW[e.type](spec, data, w, h);
@@ -644,7 +695,7 @@ function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
   };
 }
 
-const api = { VISUALS, FIELDS, TYPES, TITLE_H, theme, modelValue, effective, filterText, aggregate, compare, totals, kpis,
+const api = { VISUALS, FIELDS, TYPES, TITLE_H, theme, modelValue, effective, filterText, aggregate, compare, totals, kpis, fieldsOf, qtyColOf, lengthOf, findCol,
   valuesOf, filterTable, ofKind, ofFiles, dateRange, monthLabel, visual, fmtInt };
 root.CBA_DASH = api;
 if (typeof module === "object" && module.exports) module.exports = api;

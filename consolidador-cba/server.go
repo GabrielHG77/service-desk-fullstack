@@ -32,28 +32,30 @@ var uiFS embed.FS
 
 // Config is what the app remembers between runs, in %APPDATA%\ConsolidadorCBA\config.json.
 type Config struct {
-	Folder    string   `json:"folder"`
-	BoqFolder string   `json:"boqFolder"` // the folder with the Sales BoQ lists (the BoQ tab)
-	Kind      string   `json:"kind"`      // the tab open last: "sap" or "boq"
-	ExportDir string   `json:"exportDir"`
-	Sheet     string   `json:"sheet"`
-	Decimal   string   `json:"decimal"`
-	Columns   []string `json:"columns"` // the columns of the SAP files, in order
-	Extras    bool     `json:"extras"`
-	// The BoQ lists have their own list of columns; empty = the SAP list, as up to 1.6.
+	Folder    string `json:"folder"`
+	BoqFolder string `json:"boqFolder"` // the folder with the Sales BoQ lists (the BoQ tab)
+	Kind      string `json:"kind"`      // the tab open last: "sap" or "boq"
+	ExportDir string `json:"exportDir"`
+	Sheet     string `json:"sheet"`
+	Decimal   string `json:"decimal"`
+	// Every column the files of a tab bring goes to the spreadsheet: Columns is the order the person set for the SAP
+	// files (the others come after, as they come) and Hidden the ones unticked; BoqColumns and BoqHidden the same for
+	// the BoQ lists. The two tabs share nothing.
+	Columns    []string `json:"columns"`
+	Hidden     []string `json:"hidden"`
 	BoqColumns []string `json:"boqColumns"`
-	BoqExtras  bool     `json:"boqExtras"`
+	BoqHidden  []string `json:"boqHidden"`
 	Repeated   string   `json:"repeated"`
 	Planilha   string   `json:"planilha"` // the consolidated spreadsheet of the SAP files
-	// The BoQ lists' own spreadsheet. Up to 1.9.1 both tabs wrote to Planilha; Juntas is whether the person wants the
-	// two together in one spreadsheet (nil: not asked yet).
+	// The BoQ lists' own spreadsheet: never the same file as the SAP one.
 	BoqPlanilha string `json:"boqPlanilha"`
-	Juntas      *bool  `json:"juntas"`
 	Backup      *bool  `json:"backup"`     // copy the spreadsheet to .bak.xlsx before writing; nil = yes
 	Theme       string `json:"theme"`      // "auto" (follows Windows), "light" or "dark"
 	AutoUpdate  *bool  `json:"autoUpdate"` // keep the program up to date by itself (update.go); nil = yes
-	// What each chart of the dashboard shows when the person picked another column or chart type (dash.js).
-	Visuals map[string]VisualPick `json:"visuals,omitempty"`
+	// What each chart of the dashboard shows when the person picked another column or chart type (dash.js): Visuals
+	// for the SAP files, BoqVisuals for the BoQ lists.
+	Visuals    map[string]VisualPick `json:"visuals,omitempty"`
+	BoqVisuals map[string]VisualPick `json:"boqVisuals,omitempty"`
 }
 
 // VisualPick is the column, chart type and "(Em branco)" a person chose for one chart of the dashboard.
@@ -61,6 +63,8 @@ type VisualPick struct {
 	Col   string `json:"col,omitempty"`
 	Type  string `json:"type,omitempty"`
 	Blank bool   `json:"blank,omitempty"`
+	// The Length chart: divide the sum by 1000 (a column in mm shown in meters); nil = the default of the tab.
+	Div1000 *bool `json:"div1000,omitempty"`
 }
 
 // theme is the page's data-theme, set when the page is served so a chosen theme shows from the first paint.
@@ -71,27 +75,13 @@ func (c Config) theme() string {
 	return "auto"
 }
 
-// planilhaOf is the spreadsheet a tab ("sap" or "boq") writes to: each its own, or the same one when the person
-// chose to keep the two together.
+// planilhaOf is the spreadsheet a tab ("sap" or "boq") writes to. Each tab has its own: a BoQ spreadsheet that is the
+// SAP one (both together, up to 1.14) is not used, and the screen asks for another.
 func (c Config) planilhaOf(kind string) string {
 	if kind != "boq" {
 		return c.Planilha
 	}
-	if c.together() {
-		return c.Planilha
-	}
 	return c.BoqPlanilha
-}
-
-func (c Config) together() bool { return c.Juntas != nil && *c.Juntas }
-
-// asksTogether is the spreadsheet both tabs shared before each had its own, while nobody has said whether to keep
-// the two together in it.
-func (c Config) asksTogether() string {
-	if c.Juntas == nil && c.BoqPlanilha == "" && c.Planilha != "" {
-		return c.Planilha
-	}
-	return ""
 }
 
 func samePlanilha(a, b string) bool {
@@ -142,7 +132,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.14.0"
+const version = "1.15.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -255,19 +245,19 @@ func (a *app) answerPlanilha(w http.ResponseWriter, kind string) {
 	c := a.config()
 	path := c.planilhaOf(kind)
 	if path == "" {
-		info := planilhaInfo{Keys: map[string]string{}}
-		if kind == "boq" {
-			info.Ask = c.asksTogether()
-		}
-		writeJSON(w, http.StatusOK, info)
+		writeJSON(w, http.StatusOK, planilhaInfo{Keys: map[string]string{}})
+		return
+	}
+	if kind == "boq" && samePlanilha(path, c.Planilha) {
+		writeJSON(w, http.StatusOK, map[string]any{"path": path, "exists": true, "keys": map[string]string{},
+			"error": "Esta planilha é a mesma dos arquivos do SAP. Agora cada aba tem a sua planilha: escolha outra para as listas BoQ."})
 		return
 	}
 	info, err := readPlanilha(path)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"path": path, "exists": info.Exists, "keys": map[string]string{}, "error": err.Error(), "juntas": c.together()})
+		writeJSON(w, http.StatusOK, map[string]any{"path": path, "exists": info.Exists, "keys": map[string]string{}, "error": err.Error()})
 		return
 	}
-	info.Juntas = c.together()
 	a.allow(path)
 	writeJSON(w, http.StatusOK, info)
 }
@@ -370,7 +360,7 @@ func (a *app) handler() http.Handler {
 		old := a.config()
 		// These change only through the dialogs and the scan.
 		c.Folder, c.BoqFolder, c.ExportDir, c.Planilha = old.Folder, old.BoqFolder, old.ExportDir, old.Planilha
-		c.BoqPlanilha, c.Juntas = old.BoqPlanilha, old.Juntas
+		c.BoqPlanilha = old.BoqPlanilha
 		if err := a.saveConfig(c); err != nil {
 			writeError(w, http.StatusInternalServerError, "Não foi possível guardar os ajustes: "+err.Error())
 			return
@@ -558,42 +548,6 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/planilha", func(w http.ResponseWriter, r *http.Request) {
 		a.answerPlanilha(w, kindOf(r))
 	})
-	// Keeping the two tabs in one spreadsheet, or each in its own: {"juntar": true, "path": "..."} puts both in path
-	// (the one the other tab uses, if none is given); {"juntar": false} gives the BoQ lists their own (to choose).
-	mux.HandleFunc("POST /api/planilha/juntar", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Juntar bool   `json:"juntar"`
-			Path   string `json:"path"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "Pedido inválido.")
-			return
-		}
-		c := a.config()
-		yes := req.Juntar
-		if yes {
-			p := req.Path
-			if p == "" {
-				p = c.Planilha
-			}
-			if p == "" {
-				p = c.BoqPlanilha
-			}
-			if p == "" {
-				writeError(w, http.StatusBadRequest, "Escolha a planilha primeiro.")
-				return
-			}
-			c.Planilha, c.BoqPlanilha = p, p
-		} else if c.together() || c.Juntas == nil {
-			c.BoqPlanilha = "" // the BoQ lists choose their own
-		}
-		c.Juntas = &yes
-		if err := a.saveConfig(c); err != nil {
-			writeError(w, http.StatusInternalServerError, "Não foi possível guardar os ajustes: "+err.Error())
-			return
-		}
-		a.answerPlanilha(w, kindOf(r))
-	})
 	mux.HandleFunc("POST /api/planilha/escolher", func(w http.ResponseWriter, r *http.Request) {
 		c := a.config()
 		kind := kindOf(r)
@@ -602,18 +556,17 @@ func (a *app) handler() http.Handler {
 			other = "sap"
 		}
 		cur := c.planilhaOf(kind)
-		if cur == "" {
-			cur = c.planilhaOf(other)
-		}
 		name, dir := "Consolidado_CBA.xlsx", filepath.Dir(c.Folder) // beside DadosCBA, not inside it
 		if kind == "boq" {
 			name, dir = "Consolidado_BoQ.xlsx", filepath.Dir(c.BoqFolder)
 		}
-		if cur != "" {
-			dir = filepath.Dir(cur)
-			if kind == "sap" || c.BoqPlanilha != "" {
-				name = filepath.Base(cur)
+		if cur == "" {
+			cur = c.planilhaOf(other)
+			if cur != "" {
+				dir = filepath.Dir(cur)
 			}
+		} else if !samePlanilha(cur, c.planilhaOf(other)) {
+			dir, name = filepath.Dir(cur), filepath.Base(cur)
 		}
 		p, err := a.desk.saveFile("Escolha a planilha consolidada (uma que já existe ou um nome novo)", name, dir, "xlsx", false)
 		if errors.Is(err, errCancelled) {
@@ -625,25 +578,17 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		c = a.config()
-		// The other tab already writes there: only together, and only if the person says so (the screen asks).
-		if o := c.planilhaOf(other); samePlanilha(p, o) && !c.together() {
-			writeJSON(w, http.StatusOK, map[string]any{"same": true, "path": p})
-			return
-		}
-		if c.together() && !samePlanilha(p, c.Planilha) {
-			// Another file for one tab: each its own from now on.
-			no := false
-			c.Juntas = &no
-			if kind == "sap" {
-				c.BoqPlanilha = c.Planilha
+		// Each tab writes to its own spreadsheet: never the other tab's.
+		if samePlanilha(p, c.planilhaOf(other)) {
+			which := "dos arquivos do SAP"
+			if other == "boq" {
+				which = "das listas BoQ"
 			}
+			writeError(w, http.StatusConflict, fmt.Sprintf("%s já é a planilha %s. Cada aba grava na sua planilha: escolha outro arquivo.", filepath.Base(p), which))
+			return
 		}
 		if kind == "boq" {
 			c.BoqPlanilha = p
-			if c.Juntas == nil {
-				no := false
-				c.Juntas = &no
-			}
 		} else {
 			c.Planilha = p
 		}

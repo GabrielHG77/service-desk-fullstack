@@ -677,3 +677,45 @@ table.cells td.pick { background: var(--accent); color: #171717; font-weight: 70
 .added-list li .name { flex: 1; min-width: 0; }
 .added-list li .link { flex: none; }
 .addcol-sheet .sheet-bar > .btn:first-child { justify-self: start; }
+
+/* Adicionar coluna, versão com a aba inteira (grade que desenha só o pedaço à vista) */
+.addcol-sheet { width: 1180px; max-height: calc(100vh - 32px); }
+.addcol-steps { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; flex-wrap: wrap; }
+.addcol-steps li { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 16px; background: var(--hover); font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.addcol-steps li span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); font-size: 11.5px; }
+.addcol-steps li.done { color: var(--ink); background: var(--accent-soft); }
+.addcol-steps li.done span { background: var(--accent); border-color: var(--accent); color: #171717; }
+.addcol-pickers { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 760px) { .addcol-pickers { grid-template-columns: 1fr; } }
+.addcol-files, .addcol-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.addcol-side .filter-field select { width: 100%; }
+.addcol-note { font-size: 12px; color: var(--ink-2); }
+.addcol-list { list-style: none; margin: 0; padding: 0; max-height: 132px; overflow: auto; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card); }
+.addcol-list li button { display: flex; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 5px 10px; font-size: 12.5px; color: var(--ink); cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.addcol-list li button:hover { background: var(--hover); }
+.addcol-list li button[aria-pressed="true"] { background: var(--accent-soft); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+.addcol-list li button b { flex: none; min-width: 44px; font-family: var(--mono); }
+.addcol-list li button span { overflow: hidden; text-overflow: ellipsis; }
+.addcol-list .note { padding: 6px 10px; font-size: 12px; color: var(--ink-2); }
+.addcol-grid { position: relative; height: 40vh; min-height: 200px; max-height: none; overflow: auto; outline: none; }
+.addcol-grid:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.addcol-sizer { position: relative; }
+.addcol-layer { position: absolute; inset: 0; }
+.addcol-layer .vc, .addcol-layer .vh { position: absolute; box-sizing: border-box; height: 26px; line-height: 25px; padding: 0 8px; font-size: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.addcol-layer .vc { width: 132px; cursor: pointer; background: var(--card); color: var(--ink); }
+.addcol-layer .vc:hover { box-shadow: inset 0 0 0 2px var(--focus); }
+.addcol-layer .vc.below { background: var(--accent-soft); }
+.addcol-layer .vc.pick { background: var(--accent); color: #171717; font-weight: 700; box-shadow: inset 0 0 0 2px #171717; }
+.addcol-layer .vh { z-index: 2; background: var(--hover); color: var(--ink-2); font-weight: 600; text-align: center; }
+.addcol-layer .vh.colh { width: 132px; }
+.addcol-layer .vh.rowh { width: 56px; text-align: right; z-index: 3; }
+.addcol-layer .vh.corner { width: 56px; z-index: 4; }
+.addcol-layer .vh.on { background: var(--accent); color: #171717; }
+.addcol-sample { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
+.addcol-sample li { display: flex; gap: 8px; font-size: 12.5px; min-width: 0; }
+.addcol-sample li b { flex: none; min-width: 44px; font-family: var(--mono); color: var(--ink-2); font-weight: 600; }
+.addcol-sample li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.addcol-sample .note { color: var(--ink-2); }
+.addcol-pickers .addcol-side .filter-field { flex: none; }

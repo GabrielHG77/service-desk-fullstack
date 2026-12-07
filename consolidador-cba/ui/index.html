@@ -302,13 +302,33 @@
       <button class="btn small prominent" type="button" id="addcol-ok" disabled>Adicionar</button>
     </header>
     <div class="addcol-body">
+      <ol class="addcol-steps" id="addcol-steps">
+        <li data-step="1"><span>1</span>Escolha o arquivo e a aba</li>
+        <li data-step="2"><span>2</span>Clique na primeira célula da coluna</li>
+        <li data-step="3"><span>3</span>Confirme o nome</li>
+      </ol>
       <div class="addcol-pickers">
-        <label class="filter-field">Arquivo<select id="addcol-file"></select></label>
-        <label class="filter-field">Aba<select id="addcol-sheet"></select></label>
+        <div class="addcol-files">
+          <label class="filter-search">
+            <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m12.4 12.4 4.3 4.3"/></svg>
+            <input type="search" id="addcol-file-q" placeholder="Buscar arquivo" autocomplete="off" spellcheck="false" aria-label="Buscar arquivo">
+            <span class="filter-count" id="addcol-file-count"></span>
+          </label>
+          <ul class="addcol-list" id="addcol-files" aria-label="Arquivos"></ul>
+        </div>
+        <div class="addcol-side">
+          <label class="filter-field">Aba<select id="addcol-sheet"></select></label>
+          <span class="addcol-note" id="addcol-sheet-note"></span>
+          <label class="filter-search">
+            <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m12.4 12.4 4.3 4.3"/></svg>
+            <input type="search" id="addcol-cell-q" placeholder="Buscar célula: um texto ou um endereço (Q5)" autocomplete="off" spellcheck="false" aria-label="Buscar célula">
+          </label>
+          <ul class="addcol-list addcol-hits" id="addcol-hits" aria-label="Células encontradas" hidden></ul>
+        </div>
       </div>
-      <p class="addcol-hint">Clique na primeira célula da coluna: ela é o nome da coluna, e tudo o que está abaixo dela são os dados.</p>
-      <div class="addcol-grid" id="addcol-grid"></div>
-      <p class="addcol-count" id="addcol-count"></p>
+      <p class="addcol-hint" id="addcol-pickhint">Clique na primeira célula da coluna (ou ache com a busca, ou use as setas do teclado). Ela é o nome da coluna, e tudo o que está abaixo dela são os dados.</p>
+      <div class="addcol-grid" id="addcol-grid" tabindex="0" aria-label="A aba do arquivo, como no Excel"><div class="addcol-sizer" id="addcol-sizer"><div class="addcol-layer" id="addcol-layer"></div></div></div>
+      <p class="addcol-count" id="addcol-size"></p>
       <div class="addcol-step" id="addcol-step" hidden>
         <p class="addcol-q" id="addcol-q"></p>
         <div class="segmented" role="radiogroup" aria-label="Mudar o nome" id="addcol-rename">
@@ -317,6 +337,8 @@
         </div>
         <input type="text" id="addcol-name" placeholder="Nome da coluna" autocomplete="off" spellcheck="false" aria-label="Nome da coluna" hidden>
         <p class="addcol-data" id="addcol-data"></p>
+        <ul class="addcol-sample" id="addcol-sample" aria-label="Os primeiros valores"></ul>
+        <p class="addcol-data" id="addcol-where"></p>
         <p class="addcol-err" id="addcol-err" role="alert"></p>
       </div>
     </div>

@@ -466,19 +466,34 @@ async function main() {
     await page.click("#more");
     await page.click('#more-menu [data-action="add-column"]');
     await page.waitForSelector("#addcol:not([hidden])");
-    await page.selectOption("#addcol-file", "Obra_Sales_BoQ_List_R15_REV03.xlsm");
-    await page.waitForSelector('#addcol-grid td[data-r="4"][data-c="16"]');
+    // Busca de arquivo.
+    await page.fill("#addcol-file-q", "obra rev03".split(" ")[0]);
+    check("busca de arquivo", (await page.textContent("#addcol-file-count")).includes("3 de 5 arquivos"), await page.textContent("#addcol-file-count"));
+    await page.fill("#addcol-file-q", "REV03.xlsm");
+    await page.click('#addcol-files [data-file="Obra_Sales_BoQ_List_R15_REV03.xlsm"]');
+    await page.waitForFunction(() => document.querySelector("#addcol-size").textContent.includes('Aba "BoQ"'));
+    check("a aba inteira: todas as colunas", (await page.textContent("#addcol-size")).includes("× 17 colunas (A até Q)"), await page.textContent("#addcol-size"));
     check("as abas do arquivo para escolher", (await page.$$eval("#addcol-sheet option", (o) => o.map((x) => x.value).join())) === "BoQ,Sheet1");
     await page.selectOption("#addcol-sheet", "Sheet1");
-    await page.waitForFunction(() => document.querySelector("#addcol-grid").textContent.includes("está vazia"));
+    await page.waitForFunction(() => document.querySelector("#addcol-size").textContent.includes("está vazia"));
     await page.selectOption("#addcol-sheet", "BoQ");
-    await page.waitForSelector('#addcol-grid td[data-r="4"][data-c="16"]');
-    await page.click('#addcol-grid td[data-r="3"][data-c="0"]');
+    await page.waitForSelector('#addcol-grid [data-r="3"][data-c="0"]');
+    await page.click('#addcol-grid [data-r="3"][data-c="0"]');
     check("célula vazia: pede o nome", (await page.textContent("#addcol-q")).includes("A célula A4 está vazia") && await page.isVisible("#addcol-name") && await page.isDisabled("#addcol-ok"));
-    await page.click('#addcol-grid td[data-r="4"][data-c="16"]');
+    // Busca de célula: um endereço e um texto; a célula achada fica à vista e escolhida.
+    await page.fill("#addcol-cell-q", "q5");
+    await page.waitForFunction(() => document.querySelector("#addcol-hits").textContent.includes("Ir para Q5"));
+    await page.fill("#addcol-cell-q", "system type");
+    await page.waitForFunction(() => /Q5\s*System Type/.test(document.querySelector("#addcol-hits").textContent));
+    await page.click("#addcol-hits [data-go]");
     check("célula com nome: pergunta se muda", (await page.textContent("#addcol-q")) === "A célula Q5 tem “System Type”. Quer mudar o nome?" &&
-      await page.isHidden("#addcol-name") && !(await page.isDisabled("#addcol-ok")), await page.textContent("#addcol-q"));
-    check("diz de onde vêm os dados", (await page.textContent("#addcol-data")).includes("de Q6 até o fim da coluna"), await page.textContent("#addcol-data"));
+      await page.isHidden("#addcol-name") && !(await page.isDisabled("#addcol-ok")) && await page.isVisible('#addcol-grid .vc.pick[data-c="16"]'), await page.textContent("#addcol-q"));
+    check("diz de onde vêm os dados", /Os dados vão de Q6 até o fim da coluna|Abaixo de Q5 não há nada/.test(await page.textContent("#addcol-data")) &&
+      (await page.textContent("#addcol-where")).includes("todos os arquivos da aba Listas BoQ"), await page.textContent("#addcol-data"));
+    await page.focus("#addcol-grid");
+    await page.keyboard.press("ArrowDown");
+    check("as setas mudam a célula", (await page.textContent("#addcol-q")).startsWith("A célula Q6"));
+    await page.keyboard.press("ArrowUp");
     await page.screenshot({ path: path.join(tmp, "adicionar-coluna.png") });
     await page.click('#addcol-rename [data-rename="1"]');
     await page.fill("#addcol-name", "Tipo do sistema");

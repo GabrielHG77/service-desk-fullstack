@@ -1910,65 +1910,157 @@ function colLetter(n) {
   return s;
 }
 
-// Adicionar coluna: escolhe um arquivo da pasta e uma aba dele, mostra a aba como no Excel e a pessoa clica na
-// primeira célula. Com algo escrito nela, pergunta se quer mudar o nome (senão fica o da célula); vazia, pede um nome.
-// Os dados são tudo o que está abaixo da célula, e a coluna vale para todos os arquivos da aba (a mesma aba e célula).
+// Adicionar coluna, em 3 passos: 1. o arquivo (com busca) e a aba dele; 2. a primeira célula, clicando na aba inteira
+// (todas as linhas e colunas, como no Excel), buscando um texto ou indo a um endereço (Q5), ou com as setas; 3. o nome:
+// com algo escrito na célula, pergunta se quer mudar (senão fica o da célula); vazia, pede um. Os dados são tudo o que
+// está abaixo da célula, e a coluna vale para todos os arquivos da aba (a mesma aba e célula).
 function AddColumnView(model) {
-  const back = $("addcol"), fileSel = $("addcol-file"), sheetSel = $("addcol-sheet"), grid = $("addcol-grid"), nameIn = $("addcol-name");
-  const MAX_COLS = 80;
-  let data = null, sel = null, rename = false, token = 0, lastFocus = null;
+  const back = $("addcol"), grid = $("addcol-grid"), sizer = $("addcol-sizer"), layer = $("addcol-layer"), nameIn = $("addcol-name");
+  const fileQ = $("addcol-file-q"), fileList = $("addcol-files"), sheetSel = $("addcol-sheet"), cellQ = $("addcol-cell-q"), hits = $("addcol-hits");
+  const CW = 132, RH = 26, HW = 56, HH = 26; // largura da coluna, altura da linha, cabeçalhos
+  let data = null, width = 0, sel = null, rename = false, token = 0, lastFocus = null, fileRel = "", frame = 0;
   const files = () => model.files.filter((f) => !f.temp && f.status !== "error");
   const textOf = (v) => (v == null ? "" : typeof v === "number" ? CBA.fmtNum(v, model.settings.decimal) : String(v));
-  async function load(fileRel, sheet) {
-    const f = files().find((x) => x.rel === fileRel);
+  const cell = (r, c) => textOf((data.rows[r] || [])[c]);
+  const kindLabel = () => (model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP");
+
+  // ---- passo 1: o arquivo e a aba ----
+  function drawFiles() {
+    const q = fold(fileQ.value.trim()), all = files();
+    const shown = all.filter((f) => !q || fold(f.rel).includes(q));
+    fileList.innerHTML = shown.length
+      ? shown.map((f) => `<li><button type="button" data-file="${esc(f.rel)}" aria-pressed="${f.rel === fileRel}" title="${esc(f.rel)}">${esc(f.rel)}</button></li>`).join("")
+      : `<li class="note">Nenhum arquivo com esse nome.</li>`;
+    $("addcol-file-count").textContent = q ? `${fmtInt(shown.length)} de ${fmtInt(all.length)} arquivos` : `${fmtInt(all.length)} arquivos`;
+  }
+  async function load(rel, sheet) {
+    const f = files().find((x) => x.rel === rel);
     if (!f) return;
+    fileRel = rel;
+    drawFiles();
     const my = ++token;
-    data = null; sel = null;
-    grid.innerHTML = `<p class="note">Lendo ${esc(f.name)}…</p>`;
+    data = null; sel = null; width = 0;
+    layer.innerHTML = "";
+    sizer.style.width = sizer.style.height = "0px";
+    $("addcol-size").textContent = `Lendo ${f.name}…`;
+    hits.innerHTML = ""; hits.hidden = true;
     step();
     let r;
     try { r = await model.native.cells(f.id, model.kind, sheet, model.settings.sheet); }
     catch (err) { r = { problem: err.message }; }
     if (my !== token) return;
-    if (r.problem) { grid.innerHTML = `<p class="note">${esc(r.problem)}</p>`; sheetSel.innerHTML = ""; return; }
+    if (r.problem) { $("addcol-size").textContent = r.problem; sheetSel.innerHTML = ""; return; }
     data = { ...r, file: f };
+    width = Math.max(0, ...data.rows.map((x) => x.length));
     sheetSel.innerHTML = r.sheets.map((n) => `<option value="${esc(n)}"${n === r.sheet ? " selected" : ""}>${esc(n)}</option>`).join("");
-    drawGrid();
+    $("addcol-sheet-note").textContent = r.sheets.length > 1 ? `${r.sheets.length} abas neste arquivo` : "1 aba";
+    sizer.style.width = HW + Math.max(1, width) * CW + "px";
+    sizer.style.height = HH + Math.max(1, data.rows.length) * RH + "px";
+    grid.scrollTop = grid.scrollLeft = 0;
+    $("addcol-size").textContent = data.rows.length
+      ? `Aba "${data.sheet}": ${fmtInt(data.rows.length)} linhas × ${fmtInt(width)} colunas (A até ${colLetter(Math.max(0, width - 1))}).` +
+        (data.truncated ? ` Só as primeiras ${fmtInt(data.rows.length)} linhas aparecem aqui; a coluna adicionada lê todas.` : "")
+      : `A aba "${data.sheet}" está vazia.`;
+    render();
+    search();
   }
-  function drawGrid() {
-    const rows = data.rows;
-    const width = Math.min(MAX_COLS, Math.max(1, ...rows.map((r) => r.length)));
-    let h = `<table class="cells"><thead><tr><th class="corner"></th>`;
-    for (let c = 0; c < width; c++) h += `<th>${colLetter(c)}</th>`;
-    h += `</tr></thead><tbody>`;
-    rows.forEach((row, r) => {
-      h += `<tr><th>${r + 1}</th>`;
-      for (let c = 0; c < width; c++) {
-        const t = textOf(row[c]);
-        h += `<td data-r="${r}" data-c="${c}" title="${esc(colLetter(c) + (r + 1) + (t ? ": " + t : ""))}">${esc(t)}</td>`;
+
+  // ---- passo 2: a aba inteira, desenhando só o pedaço que está à vista ----
+  function render() {
+    frame = 0;
+    if (!data) return;
+    const st = grid.scrollTop, sl = grid.scrollLeft, vw = grid.clientWidth, vh = grid.clientHeight, n = data.rows.length;
+    const r0 = Math.max(0, Math.floor((st - HH) / RH) - 2), r1 = Math.min(n, Math.ceil((st + vh) / RH) + 2);
+    const c0 = Math.max(0, Math.floor((sl - HW) / CW) - 1), c1 = Math.min(width, Math.ceil((sl + vw) / CW) + 1);
+    let h = "";
+    for (let r = r0; r < r1; r++) {
+      for (let c = c0; c < c1; c++) {
+        const t = cell(r, c);
+        const cls = sel && c === sel.c ? (r === sel.r ? " pick" : r > sel.r ? " below" : "") : "";
+        h += `<div class="vc${cls}${t ? "" : " empty"}" data-r="${r}" data-c="${c}" style="left:${HW + c * CW}px;top:${HH + r * RH}px" title="${esc(colLetter(c) + (r + 1) + (t ? ": " + t : ""))}">${esc(t)}</div>`;
       }
-      h += `</tr>`;
-    });
-    h += `</tbody></table>`;
-    if (!rows.length) h = `<p class="note">A aba "${esc(data.sheet)}" está vazia.</p>`;
-    grid.innerHTML = h;
-    $("addcol-count").textContent = rows.length ? `Mostrando as primeiras ${fmtInt(rows.length)} linhas da aba "${data.sheet}".` : "";
-  }
-  function mark() {
-    for (const td of grid.querySelectorAll("td[data-c]")) {
-      const r = +td.dataset.r, c = +td.dataset.c;
-      td.classList.toggle("pick", !!sel && r === sel.r && c === sel.c);
-      td.classList.toggle("below", !!sel && c === sel.c && r > sel.r);
     }
+    for (let c = c0; c < c1; c++) h += `<div class="vh colh${sel && sel.c === c ? " on" : ""}" style="left:${HW + c * CW}px;top:${st}px">${colLetter(c)}</div>`;
+    for (let r = r0; r < r1; r++) h += `<div class="vh rowh${sel && sel.r === r ? " on" : ""}" style="left:${sl}px;top:${HH + r * RH}px">${r + 1}</div>`;
+    h += `<div class="vh corner" style="left:${sl}px;top:${st}px"></div>`;
+    layer.innerHTML = h;
   }
-  // O que perguntar depois do clique: com algo na célula, se quer mudar o nome; vazia, o nome.
+  const later = () => { if (!frame) frame = requestAnimationFrame(render); };
+  grid.addEventListener("scroll", later);
+  window.addEventListener("resize", () => { if (!back.hidden) later(); });
+  // Leva a célula para dentro da área à vista.
+  function reveal(r, c) {
+    const top = HH + r * RH, left = HW + c * CW;
+    if (top - HH < grid.scrollTop) grid.scrollTop = top - HH - RH;
+    else if (top + RH > grid.scrollTop + grid.clientHeight) grid.scrollTop = top + RH * 3 - grid.clientHeight;
+    if (left - HW < grid.scrollLeft) grid.scrollLeft = left - HW;
+    else if (left + CW > grid.scrollLeft + grid.clientWidth) grid.scrollLeft = left + CW - grid.clientWidth;
+  }
+  function choose(r, c, scroll) {
+    if (!data || r < 0 || c < 0 || r >= Math.max(1, data.rows.length) || c >= Math.max(1, width)) return;
+    sel = { r, c };
+    rename = false; nameIn.value = "";
+    if (scroll) reveal(r, c);
+    render();
+    step();
+  }
+  layer.addEventListener("click", (ev) => {
+    const d = ev.target.closest(".vc");
+    if (d) { choose(+d.dataset.r, +d.dataset.c); grid.focus({ preventScroll: true }); }
+  });
+  grid.addEventListener("keydown", (ev) => {
+    if (!data) return;
+    const move = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[ev.key];
+    if (move) { ev.preventDefault(); const s = sel || { r: 0, c: 0 }; choose(Math.max(0, s.r + move[0]), Math.max(0, s.c + move[1]), true); }
+    else if (ev.key === "Enter") { ev.preventDefault(); ok(); }
+  });
+  // Buscar na aba: um texto (as células que têm) ou um endereço como Q5.
+  const ADDR = /^\s*([A-Za-z]{1,3})\s*(\d+)\s*$/;
+  const colOf = (letters) => [...letters.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  let typing;
+  function search() {
+    const raw = cellQ.value.trim();
+    if (!data || !raw) { hits.innerHTML = ""; hits.hidden = true; return; }
+    const out = [];
+    const m = ADDR.exec(raw);
+    if (m) out.push(`<li><button type="button" data-go="${+m[2] - 1},${colOf(m[1])}"><b>Ir para ${esc(m[1].toUpperCase() + m[2])}</b>${esc(cell(+m[2] - 1, colOf(m[1])) ? " · " + cell(+m[2] - 1, colOf(m[1])) : "")}</button></li>`);
+    const q = fold(raw), LIMIT = 200;
+    let found = 0;
+    outer: for (let r = 0; r < data.rows.length; r++) {
+      const row = data.rows[r];
+      for (let c = 0; c < row.length; c++) {
+        if (row[c] == null) continue;
+        const t = textOf(row[c]);
+        if (!fold(t).includes(q)) continue;
+        if (++found > LIMIT) break outer;
+        out.push(`<li><button type="button" data-go="${r},${c}"><b>${colLetter(c)}${r + 1}</b><span>${esc(t.length > 80 ? t.slice(0, 80) + "…" : t)}</span></button></li>`);
+      }
+    }
+    if (found > LIMIT) out.push(`<li class="note">Mais de ${LIMIT} células com esse texto: escreva mais para achar.</li>`);
+    if (!out.length) out.push(`<li class="note">Nenhuma célula com esse texto nesta aba.</li>`);
+    hits.innerHTML = out.join("");
+    hits.hidden = false;
+  }
+  cellQ.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(search, 160); });
+  cellQ.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); const b = hits.querySelector("[data-go]"); if (b) b.click(); } });
+  hits.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-go]");
+    if (!b) return;
+    const [r, c] = b.dataset.go.split(",").map(Number);
+    choose(r, c, true);
+    for (const x of hits.querySelectorAll("[data-go]")) x.setAttribute("aria-pressed", String(x === b));
+  });
+
+  // ---- passo 3: o nome e o que entra ----
   function step() {
     const box = $("addcol-step");
-    box.hidden = !sel;
+    for (const [i, on] of [[1, !!data], [2, !!sel], [3, !!sel && !!nameNow()]].entries())
+      document.querySelector(`#addcol-steps [data-step="${on[0]}"]`).classList.toggle("done", on[1]);
     $("addcol-err").textContent = "";
+    box.hidden = !sel;
+    $("addcol-pickhint").hidden = !!sel;
     if (!sel) { $("addcol-ok").disabled = true; return; }
-    const v = textOf((data.rows[sel.r] || [])[sel.c]).trim(), addr = colLetter(sel.c) + (sel.r + 1);
-    const below = data.rows.slice(sel.r + 1).filter((r) => textOf(r[sel.c]).trim()).length;
+    const v = cell(sel.r, sel.c).trim(), addr = colLetter(sel.c) + (sel.r + 1);
     $("addcol-q").textContent = v ? `A célula ${addr} tem “${v}”. Quer mudar o nome?` : `A célula ${addr} está vazia. Dê um nome para a coluna:`;
     $("addcol-rename").hidden = !v;
     for (const b of document.querySelectorAll("#addcol-rename [data-rename]")) b.setAttribute("aria-checked", String((b.dataset.rename === "1") === rename));
@@ -1976,12 +2068,27 @@ function AddColumnView(model) {
     const ask = !v || rename;
     nameIn.hidden = !ask;
     if (ask && !nameIn.value) nameIn.value = v;
-    $("addcol-data").textContent = `Dados: de ${colLetter(sel.c)}${sel.r + 2} até o fim da coluna, na aba "${data.sheet}" de cada arquivo da aba ` +
-      `${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}. Cada valor vai para o item da mesma linha. Neste arquivo, ${plural(below, "valor", "valores")} nas linhas mostradas.`;
-    $("addcol-ok").disabled = ask && !nameIn.value.trim();
+    // Os dados: tudo abaixo da célula; uma amostra deste arquivo.
+    const vals = [];
+    let count = 0, last = -1;
+    for (let r = sel.r + 1; r < data.rows.length; r++) {
+      const t = cell(r, sel.c).trim();
+      if (!t) continue;
+      count++; last = r;
+      if (vals.length < 8) vals.push([r, t]);
+    }
+    const col = colLetter(sel.c);
+    $("addcol-data").innerHTML = count
+      ? `Os dados vão de <b>${col}${sel.r + 2}</b> até o fim da coluna: neste arquivo, ${plural(count, "valor", "valores")} (até ${col}${last + 1}).`
+      : `Abaixo de ${addr} não há nada neste arquivo. Os outros arquivos da aba podem ter.`;
+    $("addcol-sample").innerHTML = vals.map(([r, t]) => `<li><b>${col}${r + 1}</b><span>${esc(t.length > 60 ? t.slice(0, 60) + "…" : t)}</span></li>`).join("") +
+      (count > vals.length ? `<li class="note">e mais ${fmtInt(count - vals.length)}</li>` : "");
+    $("addcol-where").textContent = `A coluna vale para todos os arquivos da aba ${kindLabel()}: a aba "${data.sheet}" e a célula ${addr} em cada um. Cada valor vai para o item da mesma linha (${model.kind === "boq" ? "SAP POS Number" : "Sales Doc. e Item"}).`;
+    $("addcol-ok").disabled = !nameNow();
   }
   const nameNow = () => {
-    const v = textOf((data.rows[sel.r] || [])[sel.c]).trim();
+    if (!sel || !data) return "";
+    const v = cell(sel.r, sel.c).trim();
     return !v || rename ? nameIn.value.trim() : v;
   };
   model.observe(["addCol"], () => {
@@ -1991,24 +2098,17 @@ function AddColumnView(model) {
       back.hidden = false;
       const list = files();
       const first = (model.selection && model.selection[0]) || model.anchor || (list[0] && list[0].rel);
-      fileSel.innerHTML = list.map((f) => `<option value="${esc(f.rel)}"${f.rel === first ? " selected" : ""}>${esc(f.rel)}</option>`).join("");
-      $("addcol-title").textContent = `Adicionar coluna · ${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}`;
-      sel = null; rename = false; nameIn.value = "";
-      load(fileSel.value, "");
-      fileSel.focus();
+      $("addcol-title").textContent = `Adicionar coluna · ${kindLabel()}`;
+      fileQ.value = ""; cellQ.value = ""; sel = null; rename = false; nameIn.value = "";
+      load(first, "");
+      fileQ.focus();
     }
     if (!open && !back.hidden) { back.hidden = true; token++; if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); }
   });
-  fileSel.addEventListener("change", () => load(fileSel.value, sheetSel.value));
-  sheetSel.addEventListener("change", () => load(fileSel.value, sheetSel.value));
-  grid.addEventListener("click", (ev) => {
-    const td = ev.target.closest("td[data-c]");
-    if (!td || !data) return;
-    sel = { r: +td.dataset.r, c: +td.dataset.c };
-    rename = false; nameIn.value = "";
-    mark();
-    step();
-  });
+  fileQ.addEventListener("input", drawFiles);
+  fileQ.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); const b = fileList.querySelector("[data-file]"); if (b) b.click(); } });
+  fileList.addEventListener("click", (ev) => { const b = ev.target.closest("[data-file]"); if (b) load(b.dataset.file, sheetSel.value); });
+  sheetSel.addEventListener("change", () => load(fileRel, sheetSel.value));
   $("addcol-rename").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-rename]");
     if (!b) return;
@@ -2016,12 +2116,11 @@ function AddColumnView(model) {
     step();
     if (rename) { nameIn.focus(); nameIn.select(); }
   });
-  nameIn.addEventListener("input", () => { $("addcol-ok").disabled = !nameIn.value.trim(); $("addcol-err").textContent = ""; });
-  const ok = () => {
+  nameIn.addEventListener("input", () => { $("addcol-ok").disabled = !nameIn.value.trim(); $("addcol-err").textContent = ""; document.querySelector('#addcol-steps [data-step="3"]').classList.toggle("done", !!nameIn.value.trim()); });
+  function ok() {
     if (!sel || !data || $("addcol-ok").disabled) return;
-    const err = model.saveAddedCol({ name: nameNow(), sheet: data.sheet, col: sel.c, row: sel.r });
-    $("addcol-err").textContent = err;
-  };
+    $("addcol-err").textContent = model.saveAddedCol({ name: nameNow(), sheet: data.sheet, col: sel.c, row: sel.r });
+  }
   $("addcol-ok").addEventListener("click", ok);
   nameIn.addEventListener("keydown", (ev) => { if (ev.key === "Enter") ok(); });
   back.addEventListener("click", (ev) => { if (ev.target === back) model.addCol = null; });

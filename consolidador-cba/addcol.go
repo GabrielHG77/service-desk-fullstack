@@ -18,8 +18,9 @@ type AddedCol struct {
 	Row   int    `json:"row"`
 }
 
-// previewRows is how much of a sheet the window shows to pick the cell from.
-const previewRows = 300
+// previewRows is how much of a sheet the window gets to pick the cell from: the whole sheet, every column, up to this
+// many rows (a Data sheet of the SAP has some tens of thousands).
+const previewRows = 200000
 
 // sheetPreview is the first rows of a sheet of the file, for the window to show, with the names of all the sheets.
 // want "" is the sheet the app reads: for the BoQ lists the one boqSheet picks, for the SAP files main (the Data
@@ -69,6 +70,7 @@ func sheetPreview(p, kind, want, main string) (map[string]any, error) {
 		})
 	}
 	out["rows"] = rows
+	out["truncated"] = len(rows) >= previewRows
 	return out, err
 }
 

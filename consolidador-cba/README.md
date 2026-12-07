@@ -229,9 +229,12 @@ que está aberta.
 No menu **⋯ > Adicionar coluna…** (ou em **Ajustes > Colunas adicionadas**) você pega uma coluna de qualquer aba dos
 arquivos, mesmo que o app não leia essa coluna sozinho:
 
-1. Escolha o **arquivo** da pasta e a **aba** dele (quando o arquivo tem mais de uma). O app mostra a aba como no
-   Excel, com as letras das colunas e os números das linhas.
-2. Clique na **primeira célula** da coluna.
+1. Escolha o **arquivo** da pasta (com **Buscar arquivo**) e a **aba** dele (quando o arquivo tem mais de uma). O app
+   mostra **a aba inteira**, todas as linhas e colunas, como no Excel, com as letras das colunas e os números das
+   linhas, e diz o tamanho dela (por exemplo 120 linhas × 160 colunas, A até FD).
+2. Clique na **primeira célula** da coluna. Para achar: **Buscar célula** acha as células com um texto (por exemplo
+   "System Type") ou vai a um endereço (Q5); as setas do teclado andam de célula em célula. A janela mostra os
+   primeiros valores que estão abaixo e quantos são.
    - Com algo escrito nela, o app pergunta **Quer mudar o nome?** Não: a coluna fica com o nome da célula. Sim: você
      escreve outro.
    - Vazia, você dá um nome para a coluna.

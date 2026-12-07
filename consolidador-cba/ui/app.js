@@ -1830,7 +1830,8 @@ function ColumnPicker(model) {
     const item = (c, i) => {
       const key = CBA.KEY_COLS.includes(c), on = key || !isOff(c);
       return `<li class="${on ? "" : "off"}"><label><input type="checkbox" data-col="${esc(c)}"${on ? " checked" : ""}${key ? ' disabled title="Necessária para gravar na planilha sem repetir itens"' : ""}>` +
-        `<span class="name${isCode(c) ? " code" : ""}" title="${esc(c)}">${esc(c)}</span>${key ? '<span class="hint">sempre</span>' : ""}</label>` +
+        `<span class="name${isCode(c) ? " code" : ""}" title="${esc(c)}">${esc(c)}</span>${key ? '<span class="hint">sempre</span>' : ""}` +
+        `${c === (kind === "boq" ? "Qty of Modules" : "Order Quantity") ? '<span class="hint">os gráficos somam esta coluna</span>' : ""}</label>` +
         `<button class="move" type="button" data-move="-1" data-at="${i}" aria-label="Subir ${esc(c)}"${i === 0 ? " disabled" : ""}>${arrow("up")}</button>` +
         `<button class="move" type="button" data-move="1" data-at="${i}" aria-label="Descer ${esc(c)}"${i === cols.length - 1 ? " disabled" : ""}>${arrow("down")}</button></li>`;
     };
@@ -2351,8 +2352,14 @@ function Board(model, grid, pane, opts) {
   for (const card of grid.children) cards.set(card.dataset.visual, { card, box: card.querySelector(".pbi-box"), title: card.querySelector(".pbi-title") });
   const picks = () => model.visualPicks();
 
+  // A tabela do gráfico, com as colunas da aba nos Ajustes (marcadas e adicionadas) para o painel Visualizações.
+  const tableNow = () => {
+    const t = opts.table();
+    if (t && model.result && model.result.kind === model.kind) t.fieldCols = model.result.cols;
+    return t;
+  };
   function draw(id) {
-    const c = cards.get(id), vis = VIS.get(id), table = opts.table();
+    const c = cards.get(id), vis = VIS.get(id), table = tableNow();
     const w = c.box.clientWidth, h = c.box.clientHeight;
     if (!table) { c.box.innerHTML = ""; c.box.dataset.size = ""; return; }
     if (!w || !h) return; // escondido: desenha quando aparecer
@@ -2389,7 +2396,7 @@ function Board(model, grid, pane, opts) {
   function renderPane() {
     pane.hidden = !active;
     if (!active) return;
-    const table = opts.table();
+    const table = tableNow();
     const vis = VIS.get(active), pick = picks()[active], e = CBA_DASH.effective(vis, pick, table);
     const typeName = (CBA_DASH.TYPES.find((t) => t[0] === e.type) || [, "Barra"])[1];
     let h = `<div class="viz-head"><div><h2>Visualizações</h2><p>${esc(e.title)} · ${esc(typeName)}</p></div>` +
@@ -2413,12 +2420,15 @@ function Board(model, grid, pane, opts) {
     const base = CBA_DASH.effective(vis, null, table).col;
     h += `<fieldset class="viz-section viz-fields"><legend class="h">Eixo: a coluna que o gráfico mostra</legend>` +
       CBA_DASH.fieldsOf(table).map(([code, label]) => `<label class="${code === e.col ? "on" : ""}"><input type="radio" name="col-${pane.id}" data-col="${esc(code)}"${code === e.col ? " checked" : ""}>` +
-        `<span class="n">${esc(label)}${code === base ? " ·  padrão" : ""}</span>${label !== code ? `<code title="${esc(code)}">${esc(code)}</code>` : ""}</label>`).join("") + `</fieldset>`;
+        `<span class="n">${esc(label)}${code === base ? " ·  padrão" : ""}${table && !table.cols.includes(code) ? '<span class="viz-miss"> · ainda não está na planilha</span>' : ""}</span>` +
+        `${label !== code ? `<code title="${esc(code)}">${esc(code)}</code>` : ""}</label>`).join("") + `</fieldset>`;
     h += `<div class="viz-section"><span class="h">Filtro do visual</span>` + (e.own
       ? `<p>${esc(CBA_DASH.filterText(vis))}</p>`
       : `<label class="viz-check"><input type="checkbox" data-blank${e.blank ? " checked" : ""}>Mostrar (Em branco)</label>`) + `</div>`;
     const qc = CBA_DASH.qtyColOf(table);
-    h += `<div class="viz-section"><span class="h">Valores</span><span class="viz-value">${qc ? `Soma de ${esc(qc)}` : "Quantidade de linhas"}</span></div>`;
+    const want = model.kind === "boq" ? "Qty of Modules" : "Order Quantity";
+    h += `<div class="viz-section"><span class="h">Valores</span><span class="viz-value">${qc ? `Soma de ${esc(qc)}` : "Quantidade de linhas"}</span>` +
+      (qc !== want ? `<p class="viz-warn">A planilha não tem a coluna ${want}${qc ? `: o gráfico soma ${esc(qc)}` : ": cada linha conta 1"}. Para somar ${want}, deixe ela marcada em Ajustes > Colunas e grave.</p>` : "") + `</div>`;
     if (e.changed) h += `<div class="viz-section"><button class="btn" type="button" data-pane="reset">Voltar ao gráfico do Power BI</button></div>`;
     pane.innerHTML = h;
   }

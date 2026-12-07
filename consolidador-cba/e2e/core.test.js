@@ -263,6 +263,21 @@ test("painel: o Total Length soma a coluna escolhida (÷ 1000 se pedir); nas lis
   assert.deepStrictEqual(DASH.aggregate(b, vis("pitch"), { col: "Sensor Supplier" }).map((d) => d.cat), ["P+F", "Sick"]);
 });
 
+test("painel: sem Order Quantity na planilha, soma a outra quantidade ou conta as linhas; Eixo com as colunas dos Ajustes", () => {
+  const t = DASH.ofKind({ cols: ["Arquivo Origem", "AT_MCP2_PIT_M", "Obs"], rows: [["a.xlsx", "60", "x"], ["a.xlsx", "60", null], ["b.xlsx", "90", "y"]] }, "sap");
+  assert.strictEqual(DASH.qtyColOf(t), null);
+  assert.deepStrictEqual(DASH.aggregate(t, vis("pitch")).map((d) => [d.cat, d.value]), [["60", 2], ["90", 1]], "cada linha conta 1");
+  const k = DASH.ofKind({ cols: ["CC_VBAP_KWMENG", "AT_MCP2_PIT_M"], rows: [[3, "60"], [2, "90"]] }, "sap");
+  assert.strictEqual(DASH.qtyColOf(k), "CC_VBAP_KWMENG");
+  assert.deepStrictEqual(DASH.aggregate(k, vis("pitch")).map((d) => [d.cat, d.value]), [["60", 3], ["90", 2]]);
+  // as colunas dos Ajustes (marcadas e adicionadas) vêm primeiro no Eixo, mesmo as que a planilha ainda não tem
+  t.fieldCols = ["Obs", "Coluna nova", "AT_MCP2_PIT_M"];
+  assert.deepStrictEqual(DASH.fieldsOf(t).map((f) => f[0]), ["Obs", "Coluna nova", "AT_MCP2_PIT_M", "Arquivo Origem"]);
+  assert.strictEqual(DASH.fieldsOf(t)[2][1], "Pitch");
+  assert.strictEqual(DASH.effective(vis("pitch"), { col: "Obs" }, t).col, "Obs");
+  assert.deepStrictEqual(DASH.aggregate(t, vis("pitch"), { col: "Obs" }).map((d) => [d.cat, d.value]), [["x", 1], ["y", 1]]);
+});
+
 test("painel: só os arquivos marcados na aba, e só amarelo, preto e cinza", () => {
   const t = { cols: ["Arquivo Origem", "Order Quantity", "AT_MCP2_PIT_M"],
     rows: [["a.xlsx", 1, "60"], ["b.xlsx", 2, "90"], ["A.XLSX", 3, "72"], ["c.xlsx", 4, "45"]] };

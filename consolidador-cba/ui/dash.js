@@ -91,13 +91,24 @@ function findCol(cols, name) {
 const isBoq = (t) => !!t && t.kind === "boq";
 // As colunas que um visual pode mostrar: no SAP as da List1 e depois as outras da planilha; nas listas BoQ, todas as
 // colunas da planilha das listas, com o nome que têm.
+// table.fieldCols, quando a tela manda, são as colunas da aba nos Ajustes (as marcadas e as adicionadas, na ordem de
+// lá): vêm primeiro, e depois as outras da planilha.
 function fieldsOf(table) {
   const cols = (table && table.cols) || [];
-  if (isBoq(table)) return cols.map((c) => [c, c]);
-  return FIELDS.concat(cols.filter((c) => !FIELD_LABEL[c] && c !== "Sales Doc." && c !== "Item").map((c) => [c, c]));
+  const first = (table && table.fieldCols) || [];
+  const all = [...first, ...cols.filter((c) => !first.includes(c))];
+  if (isBoq(table)) return all.map((c) => [c, c]);
+  if (!first.length) return FIELDS.concat(cols.filter((c) => !FIELD_LABEL[c] && c !== "Sales Doc." && c !== "Item").map((c) => [c, c]));
+  return all.map((c) => [c, FIELD_LABEL[c] || c]);
 }
-// A coluna que os visuais somam: Order Quantity no SAP; Qty of Modules nas listas BoQ (sem ela, cada linha conta 1).
-function qtyColOf(table) { return isBoq(table) ? findCol(table.cols, "Qty of Modules") : "Order Quantity"; }
+// A coluna que os visuais somam: Order Quantity no SAP, Qty of Modules nas listas BoQ; sem ela na planilha, a outra
+// quantidade que houver (CC_VBAP_KWMENG...) e, sem nenhuma, cada linha conta 1.
+function qtyColOf(table) {
+  const cols = (table && table.cols) || [];
+  const order = isBoq(table) ? ["Qty of Modules", "Order Quantity", "CC_VBAP_KWMENG"] : ["Order Quantity", "CC_VBAP_KWMENG", "Qty of Modules"];
+  for (const n of order) { const c = findCol(cols, n); if (c) return c; }
+  return null;
+}
 // O Total Length: a soma da coluna escolhida (÷ 1000 se pedir) ou, sem escolha, a conta de cada aba: no SAP
 // AT_MCP2_MOD_LEN_M × CC_VBAP_KWMENG ÷ 1000; nas listas BoQ a Module Length (ML) ÷ 1000 (a lista dá em mm).
 function lengthOf(table, pick) {

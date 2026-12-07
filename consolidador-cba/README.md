@@ -188,7 +188,12 @@ Como no Power BI, **clicar num gráfico** abre do lado o painel **Visualizaçõe
   colunas da lista, com o nome delas. Na coluna do próprio visual do SAP vale o filtro do `.pbix`; numa outra, o
   gráfico mostra todos os valores, e **Mostrar (Em branco)** inclui as linhas sem valor. Colunas com muitos valores
   mostram os 15 maiores e "Outros".
-- **Valores**: Soma de Order Quantity, como no relatório; nas listas BoQ, Soma de Qty of Modules.
+- **Eixo** lista primeiro as colunas da aba nos Ajustes (as marcadas e as adicionadas, na ordem de lá) e depois as
+  outras da planilha; uma que a planilha ainda não tem aparece com "ainda não está na planilha" (entra ao gravar).
+- **Valores**: Soma de Order Quantity, como no relatório; nas listas BoQ, Soma de Qty of Modules. Se a planilha não
+  tem essa coluna (desmarcada nos Ajustes, por exemplo), o gráfico soma a outra quantidade que houver
+  (CC_VBAP_KWMENG) ou conta as linhas, e o painel avisa. Nos Ajustes, essa coluna mostra "os gráficos somam esta
+  coluna".
 - **Total Length**: escolha a **coluna somada** (qualquer coluna da planilha da aba) e se a soma é **dividida por 1000**
   (mm → metros). Sem escolha, vale a conta de cada aba (acima).
 - **Voltar ao gráfico do Power BI** (ou **Voltar ao padrão**, no Total Length) desfaz a escolha. Esc fecha o painel.

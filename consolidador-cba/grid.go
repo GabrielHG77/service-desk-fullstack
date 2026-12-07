@@ -24,6 +24,10 @@ type sheetGrid struct {
 	Tops []gridTop `json:"tops,omitempty"`
 	// The sheet was filtered in Excel: its hidden rows are read like the others, and the window says so (unfilter.go).
 	Note string `json:"note,omitempty"`
+	// The sheets of the file, for the window to offer another one; Missing, the sheet chosen for the file that it no
+	// longer has (sheetpick.go).
+	Sheets  []string `json:"sheets"`
+	Missing string   `json:"missing,omitempty"`
 }
 
 type gridTop struct {
@@ -135,7 +139,7 @@ func openBook(p string) (*xlsxPackage, error) {
 
 // readGrid reads the sheet named want (in any case) of the file at p; with want "", the sheet of the BoQ list
 // (boqSheet), with the first rows of the others.
-func readGrid(p, want string) (*sheetGrid, error) {
+func readGrid(p, want string, spec ...sheetSpec) (*sheetGrid, error) {
 	pk, err := openBook(p)
 	if err != nil {
 		return nil, err
@@ -148,8 +152,11 @@ func readGrid(p, want string) (*sheetGrid, error) {
 	for i, s := range sheets {
 		names[i] = s.name
 	}
-	pick, reason := -1, ""
-	if want == "" {
+	pick, reason, missing := -1, "", ""
+	if want == "" && len(spec) > 0 {
+		pick, reason, missing = spec[0].choose(pk, sheets, sst) // the sheet chosen for the file, or a rule's
+	}
+	if want == "" && pick < 0 {
 		if pick, reason = boqSheet(pk, sheets, sst); pick < 0 {
 			return nil, fileProblem(fmt.Sprintf(`Nenhuma aba tem a coluna "SAP POS Number": não parece uma lista BoQ. Abas do arquivo: %s.`, strings.Join(names, ", ")))
 		}
@@ -162,7 +169,7 @@ func readGrid(p, want string) (*sheetGrid, error) {
 	if pick < 0 {
 		return nil, fileProblem(fmt.Sprintf(`Não tem a aba "%s". Abas do arquivo: %s.`, want, strings.Join(names, ", ")))
 	}
-	g := &sheetGrid{Sheet: sheets[pick].name, Date1904: date1904, Rows: [][]any{}, Reason: reason}
+	g := &sheetGrid{Sheet: sheets[pick].name, Date1904: date1904, Rows: [][]any{}, Reason: reason, Sheets: names, Missing: missing}
 	if want == "" {
 		for i, s := range sheets {
 			if i == pick || pk.file(s.part) == nil {

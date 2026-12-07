@@ -45,6 +45,11 @@ type Config struct {
 	Hidden     []string `json:"hidden"`
 	BoqColumns []string `json:"boqColumns"`
 	BoqHidden  []string `json:"boqHidden"`
+	// The sheet to read of each file (by its path in the folder) and the rules that pick one (sheetpick.go), of each tab.
+	SheetPicks    map[string]string `json:"sheetPicks,omitempty"`
+	SheetRules    []SheetRule       `json:"sheetRules,omitempty"`
+	BoqSheetPicks map[string]string `json:"boqSheetPicks,omitempty"`
+	BoqSheetRules []SheetRule       `json:"boqSheetRules,omitempty"`
 	// The columns added by picking their first cell in a sheet (addcol.go), of each tab.
 	Added    []AddedCol `json:"added,omitempty"`
 	BoqAdded []AddedCol `json:"boqAdded,omitempty"`
@@ -135,7 +140,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.17.1"
+const version = "1.18.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -435,11 +440,12 @@ func (a *app) handler() http.Handler {
 		if sheet == "" {
 			sheet = "Data"
 		}
-		t, err := readDataSheet(p, sheet)
+		t, err := readDataSheet(p, sheet, specOf(r.URL.Query().Get("pick"), r.URL.Query().Get("rules")))
 		var problem fileProblem
 		if errors.As(err, &problem) {
-			// The file was read and has a problem: an answer for the window, not a failed request.
-			writeJSON(w, http.StatusOK, map[string]string{"problem": string(problem)})
+			// The file was read and has a problem: an answer for the window, not a failed request. With its sheets, for
+			// the window to offer choosing one.
+			writeJSON(w, http.StatusOK, map[string]any{"problem": string(problem), "sheets": sheetNamesOf(p)})
 			return
 		}
 		if err != nil {
@@ -484,7 +490,11 @@ func (a *app) handler() http.Handler {
 		q := r.URL.Query()
 		col, _ := strconv.Atoi(q.Get("col"))
 		row, _ := strconv.Atoi(q.Get("row"))
-		entries, found, err := columnValues(p, kindOf(r), q.Get("main"), AddedCol{Sheet: q.Get("sheet"), Col: col, Row: row})
+		idx := -1
+		if s := q.Get("idx"); s != "" {
+			idx, _ = strconv.Atoi(s)
+		}
+		entries, found, err := columnValues(p, kindOf(r), q.Get("main"), AddedCol{Sheet: q.Get("sheet"), Col: col, Row: row, Index: idx})
 		var problem fileProblem
 		if errors.As(err, &problem) {
 			writeJSON(w, http.StatusOK, map[string]string{"problem": string(problem)})
@@ -505,10 +515,10 @@ func (a *app) handler() http.Handler {
 			writeError(w, http.StatusNotFound, "Arquivo fora da última leitura da pasta.")
 			return
 		}
-		g, err := readGrid(p, r.URL.Query().Get("sheet"))
+		g, err := readGrid(p, r.URL.Query().Get("sheet"), specOf(r.URL.Query().Get("pick"), r.URL.Query().Get("rules")))
 		var problem fileProblem
 		if errors.As(err, &problem) {
-			writeJSON(w, http.StatusOK, map[string]string{"problem": string(problem)})
+			writeJSON(w, http.StatusOK, map[string]any{"problem": string(problem), "sheets": sheetNamesOf(p)})
 			return
 		}
 		if err != nil {
@@ -707,6 +717,13 @@ func (a *app) handler() http.Handler {
 		for i := 0; ok && i < len(req.Files); i++ {
 			req.Files[i], ok = resolve(req.Files[i])
 		}
+		sheets := map[string]string{}
+		for id, s := range req.FileSheets {
+			if p, found := resolve(id); found {
+				sheets[p] = s
+			}
+		}
+		req.FileSheets = sheets
 		for j := 0; ok && j < len(req.Ops); j++ {
 			op := &req.Ops[j]
 			for i := 0; ok && i < len(op.Items); i++ {

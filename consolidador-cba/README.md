@@ -229,6 +229,23 @@ que está aberta.
 - Para organizar a planilha, a ordem do app é a lista da aba aberta; as colunas desmarcadas que estiverem na planilha
   contam como diferença e saem ao organizar.
 
+### Aba lida de cada arquivo
+
+No menu **⋯ > Escolher a aba de cada arquivo…** (ou em Ajustes, ou no **Escolher a aba…** de um erro em Erros e
+avisos), para quando o arquivo tem mais de uma aba e o app não lê a que você quer:
+
+- **Arquivos**: cada arquivo com a aba que foi lida e por quê (escolhida à mão, pela regra N, a protegida, a
+  BoQ_Grouped mais nova, o padrão). O seletor de cada um escolhe outra aba; **Automático** volta às regras e ao padrão.
+- **Vários de uma vez**: busque (pelo nome do arquivo ou da aba), **Marcar os que aparecem**, escolha a aba (o app
+  diz em quantos dos marcados ela existe) e **Usar esta aba nos marcados**. **Voltar todos ao automático** desfaz.
+- **Regras automáticas**, para não escolher arquivo por arquivo: o nome da aba **começa com**, **se chama**,
+  **contém** ou **termina com** um texto; a aba **tem a coluna** (por exemplo "SAP POS Number"); a aba **protegida**; a
+  **primeira** ou a **última**. Valem na ordem (as setas mudam): a primeira que acha uma aba no arquivo decide. Cada
+  regra diz em quantos arquivos acha aba. **Sugestões** prontas vêm das abas que os arquivos têm (por exemplo
+  "Começa com BoQ_Grouped", que serve mesmo com a data no nome).
+- Sem escolha nem regra que sirva, vale o padrão do app. Se a aba escolhida some do arquivo, o app avisa e lê pelo
+  automático. A escolha vale também para Excluir e para as colunas adicionadas. SAP e listas BoQ têm cada um as suas.
+
 ### Adicionar coluna (pela célula)
 
 No menu **⋯ > Adicionar coluna…** (ou em **Ajustes > Colunas adicionadas**) você pega uma coluna de qualquer aba dos
@@ -245,8 +262,11 @@ arquivos, mesmo que o app não leia essa coluna sozinho:
    - Vazia, você dá um nome para a coluna.
 3. **Os dados são tudo o que está abaixo da célula**, até o fim da coluna.
 
-- A coluna vale para **todos os arquivos da aba**: a mesma aba e a mesma célula em cada um, e fica guardada para as
-  próximas leituras. Um arquivo sem essa aba fica com a coluna em branco (Erros e avisos diz qual).
+- **Os outros arquivos também?** **Em todos os arquivos, na mesma célula** (o padrão) ou **Só neste arquivo**. Em todos,
+  escolha a aba dos outros arquivos: **a que o app lê de cada um** (bom quando o nome da aba muda de arquivo para
+  arquivo, como BoQ_Grouped com a data), **a que se chama** como a escolhida, ou **a da mesma posição** (a 2ª aba de
+  cada um, por exemplo). O app diz quantos arquivos têm essa aba. Um arquivo sem ela fica com a coluna em branco
+  (Erros e avisos diz qual). Fica guardado para as próximas leituras.
 - Cada valor vai para o **item da mesma linha**: o Sales Doc. e o Item da linha (SAP) ou o SAP POS Number da linha
   (listas BoQ). Se a aba escolhida não tem essas colunas, vale o item da mesma linha na aba que o app lê. Um item em
   várias linhas fica com o primeiro valor.

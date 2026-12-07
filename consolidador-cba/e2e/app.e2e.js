@@ -415,6 +415,44 @@ async function main() {
     check("diz qual aba leu em cada lista", read.includes('Lida a aba "BoQ_Grouped_02072026 145339": a BoQ_Grouped.') &&
       read.includes('Lida a aba "BoQ": a aba protegida (com cadeado).'), read);
 
+    // Aba lida de cada arquivo: escolher à mão, por regra, ou a mesma em vários de uma vez.
+    const maxcamMats = () => model(() => window.cbaModel.result.rows.filter((r) => /Maxcam/.test(r["Arquivo Origem"])).map((r) => r.c.get("SAP Material Number")).join());
+    await page.click("#more");
+    await page.click('#more-menu [data-action="abas"]');
+    await page.waitForSelector("#abas:not([hidden])");
+    const mrow = '#abas-files li:has([data-sheet-pick="Maxcam_Sales_BoQ_List_R15_REV03.xlsm"])';
+    check("cada arquivo com a aba lida e o motivo", (await page.textContent(mrow)).includes("Automático (lê “BoQ_Grouped_02072026 145339”)") &&
+      (await page.textContent(mrow)).includes("a BoQ_Grouped mais nova"), await page.textContent(mrow));
+    await page.selectOption('[data-sheet-pick="Maxcam_Sales_BoQ_List_R15_REV03.xlsm"]', "BoQ");
+    await page.waitForFunction(() => !window.cbaModel.busy && window.cbaModel.result.rows.some((r) => r.c.get("SAP Material Number") === "OUTRA-ABA"));
+    check("a aba escolhida à mão é lida", (await maxcamMats()) === "OUTRA-ABA" && (await page.textContent(mrow)).includes("escolhida à mão"), await maxcamMats());
+    await page.selectOption('[data-sheet-pick="Maxcam_Sales_BoQ_List_R15_REV03.xlsm"]', "");
+    await page.waitForFunction(() => !window.cbaModel.busy && !window.cbaModel.result.rows.some((r) => r.c.get("SAP Material Number") === "OUTRA-ABA"));
+    // Regra: o nome da aba começa com BoQ_Checked; só a lista da Maxcam tem.
+    await page.selectOption("#abas-rule-kind", "comeca");
+    await page.fill("#abas-rule-text", "boq_checked");
+    await page.click("#abas-rule-add");
+    await page.waitForFunction(() => !window.cbaModel.busy && window.cbaModel.result.rows.some((r) => r.c.get("SAP Material Number") === "OUTRA-ABA"));
+    check("regra automática", (await page.textContent("#abas-rules")).includes("acha aba em 1 de 5 arquivos") && (await page.textContent(mrow)).includes("pela regra 1") &&
+      (await maxcamMats()) === "OUTRA-ABA", await page.textContent("#abas-rules"));
+    check("sugestões pelas abas dos arquivos", (await page.textContent("#abas-suggest")).includes("Começa com “BoQ_Grouped”"), await page.textContent("#abas-suggest"));
+    await page.screenshot({ path: path.join(tmp, "abas.png") });
+    await page.click('#abas-rules [data-rule-del="0"]');
+    await page.waitForFunction(() => !window.cbaModel.busy && !window.cbaModel.result.rows.some((r) => r.c.get("SAP Material Number") === "OUTRA-ABA"));
+    // Vários de uma vez: a busca, Marcar os que aparecem e a mesma aba em todos.
+    await page.fill("#abas-q", "obra");
+    await page.click("#abas-mark-all");
+    check("marcar vários", (await page.textContent("#abas-sel-count")).includes("3 arquivos marcados") &&
+      (await page.$$eval("#abas-bulk-sheet option", (o) => o.map((x) => x.textContent).join("|"))).includes("Sheet1 (em 3 de 3)"));
+    await page.selectOption("#abas-bulk-sheet", "Sheet1");
+    await page.click("#abas-bulk-apply");
+    await page.waitForFunction(() => !window.cbaModel.busy && Object.keys(window.cbaModel.sheetPicks()).length === 3);
+    check("a mesma aba nos marcados", await model(() => window.cbaModel.files.filter((f) => /Obra/.test(f.rel)).every((f) => f.sheetRead === "Sheet1" || f.status === "error")));
+    await page.click("#abas-clear");
+    await page.waitForFunction(() => !window.cbaModel.busy && Object.keys(window.cbaModel.sheetPicks()).length === 0 && window.cbaModel.files.every((f) => f.status !== "error"));
+    check("voltar todos ao automático", (await model(() => window.cbaModel.files.filter((f) => /Obra/.test(f.rel)).map((f) => f.sheetRead).join())) === "BoQ,BoQ,BoQ");
+    await page.click('[data-action="close-abas"]');
+
     // Botão direito: excluir a linha do item 21382726/120 (a posição 120 da lista da Maxcam) sai do arquivo da lista,
     // com uma cópia de antes; a tabela é lida de novo sem ele.
     const maxcamFile = path.join(boqDir, "Maxcam_Sales_BoQ_List_R15_REV03.xlsm");
@@ -488,8 +526,13 @@ async function main() {
     await page.click("#addcol-hits [data-go]");
     check("célula com nome: pergunta se muda", (await page.textContent("#addcol-q")) === "A célula Q5 tem “System Type”. Quer mudar o nome?" &&
       await page.isHidden("#addcol-name") && !(await page.isDisabled("#addcol-ok")) && await page.isVisible('#addcol-grid .vc.pick[data-c="16"]'), await page.textContent("#addcol-q"));
+    check("nos outros arquivos: a aba que o app lê de cada um", await page.isChecked('#addcol-mode input[value="lida"]') &&
+      (await page.textContent("#addcol-scope")).includes("Em todos os 5 arquivos, na mesma célula (Q5)"), await page.textContent("#addcol-step"));
+    await page.click('#addcol-scope [data-scope="arquivo"]');
+    check("só neste arquivo", await page.isHidden("#addcol-mode") && (await page.textContent("#addcol-where")).includes("Os outros arquivos ficam com a coluna em branco"));
+    await page.click('#addcol-scope [data-scope="todos"]');
     check("diz de onde vêm os dados", /Os dados vão de Q6 até o fim da coluna|Abaixo de Q5 não há nada/.test(await page.textContent("#addcol-data")) &&
-      (await page.textContent("#addcol-where")).includes("todos os arquivos da aba Listas BoQ"), await page.textContent("#addcol-data"));
+      (await page.textContent("#addcol-where")).includes("Nos outros arquivos, a mesma célula Q5 na aba que o app lê de cada um"), await page.textContent("#addcol-where"));
     await page.focus("#addcol-grid");
     await page.keyboard.press("ArrowDown");
     check("as setas mudam a célula", (await page.textContent("#addcol-q")).startsWith("A célula Q6"));
@@ -506,7 +549,7 @@ async function main() {
       (await page.textContent("#grid thead")).includes("Tipo do sistema"), added);
     await page.keyboard.press("Control+,");
     await page.waitForSelector("#settings:not([hidden])");
-    check("Ajustes lista a coluna adicionada", (await page.textContent("#added-list")).includes("Tipo do sistema") && (await page.textContent("#added-list")).includes("aba BoQ · Q5 para baixo"));
+    check("Ajustes lista a coluna adicionada", (await page.textContent("#added-list")).includes("Tipo do sistema") && (await page.textContent("#added-list")).includes("Q5 para baixo · em todos os arquivos, na aba que o app lê de cada um"));
     await page.click('#cols-kind [data-cols-kind="sap"]');
     check("a coluna adicionada é só das listas", (await page.textContent("#added-list")).includes("Nenhuma"));
     await page.click('#cols-kind [data-cols-kind="boq"]');

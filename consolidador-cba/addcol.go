@@ -16,6 +16,13 @@ type AddedCol struct {
 	Sheet string `json:"sheet"`
 	Col   int    `json:"col"`
 	Row   int    `json:"row"`
+	// Where else (the window decides per file): Scope "todos" (every file of the tab, the default) or "arquivo" (only
+	// File); SheetMode, which sheet in the other files: "nome" (the one called Sheet), "lida" (the one the app reads
+	// of each file) or "posicao" (the Index-th sheet, 0-based).
+	Scope     string `json:"scope,omitempty"`
+	File      string `json:"file,omitempty"`
+	SheetMode string `json:"sheetMode,omitempty"`
+	Index     int    `json:"index,omitempty"`
 }
 
 // previewRows is how much of a sheet the window gets to pick the cell from: the whole sheet, every column, up to this
@@ -94,6 +101,9 @@ func sheetNamed(sheets []sheetRef, want string) int {
 
 // mainSheet is the sheet the app reads in a file of the tab.
 func mainSheet(pk *xlsxPackage, sheets []sheetRef, sst []string, kind, main string) int {
+	if i := sheetNamed(sheets, main); i >= 0 && kind == "boq" {
+		return i // the sheet the app read of this list (chosen, or by a rule)
+	}
 	if kind == "boq" {
 		if i, _ := boqSheet(pk, sheets, sst); i >= 0 {
 			return i
@@ -169,6 +179,9 @@ func columnValues(p, kind, main string, def AddedCol) (entries [][3]any, found b
 		return entries, false, fileProblem(msgCorrupt)
 	}
 	pick := sheetNamed(sheets, def.Sheet)
+	if def.Sheet == "" && def.Index >= 0 && def.Index < len(sheets) {
+		pick = def.Index // the sheet at that position
+	}
 	if pick < 0 {
 		return entries, false, nil
 	}

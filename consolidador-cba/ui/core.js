@@ -272,7 +272,7 @@ function decodeTable(buf) {
   const at = 4 + n + ((4 - (n % 4)) % 4);
   const width = meta.head ? meta.head.length : 0;
   const table = { head: meta.head, rows: meta.rows, codes: new Int32Array(buf, at, meta.rows * width), strs: meta.strs || [], nums: meta.nums || [] };
-  return { table, date1904: !!meta.date1904, note: meta.note || null };
+  return { table, date1904: !!meta.date1904, note: meta.note || null, sheets: meta.sheets || [], sheet: meta.sheet || "", why: meta.why || "" };
 }
 
 // ---------- a transformação (equivale à função ProcessarArquivo) ----------
@@ -497,8 +497,10 @@ function processBoq(grid, fileName, opt) {
   };
   const top = (...labels) => labelIn(rows.slice(0, headAt), labels);
   // A aba lida e por quê (o programa escolhe: a protegida, senão a BoQ_Grouped).
-  const WHY = { protegida: "a aba protegida (com cadeado)", agrupada: "a BoQ_Grouped", BoQ: "não há aba protegida nem BoQ_Grouped" };
-  if (grid.reason) msgs.push({ level: "info", text: `Lida a aba "${grid.sheet}": ${WHY[grid.reason] || grid.reason}.` });
+  const WHY = { protegida: "a aba protegida (com cadeado)", agrupada: "a BoQ_Grouped", BoQ: "não há aba protegida nem BoQ_Grouped",
+    escolhida: "escolhida para este arquivo" };
+  if (grid.missing) msgs.push({ level: "warn", text: `A aba escolhida para este arquivo ("${grid.missing}") não existe mais nele.` });
+  if (grid.reason) msgs.push({ level: "info", text: `Lida a aba "${grid.sheet}": ${WHY[grid.reason] || (/^regra/.test(grid.reason) ? "pela " + grid.reason : grid.reason)}.` });
   const dateOf = (v) => {
     if (blank(v)) return null;
     const n = toSerial(v, !!grid.date1904);

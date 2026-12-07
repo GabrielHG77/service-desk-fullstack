@@ -69,8 +69,13 @@ func TestColunaAdicionadaNasListas(t *testing.T) {
 	if err != nil || !found || fmt.Sprint(got) != "[[<nil> 10 primeira] [<nil> 20 segunda]]" {
 		t.Errorf("Notas: %v %v %v", got, found, err)
 	}
-	if _, found, _ = columnValues(p, "boq", "", AddedCol{Sheet: "Outra", Col: 0, Row: 1}); found {
+	if _, found, _ = columnValues(p, "boq", "", AddedCol{Sheet: "Outra", Col: 0, Row: 1, Index: -1}); found {
 		t.Errorf("aba que não existe")
+	}
+	// Pela posição: a 2ª aba de cada arquivo, seja qual for o nome dela.
+	got, found, err = columnValues(p, "boq", "", AddedCol{Col: 0, Row: 5, Index: 1})
+	if err != nil || !found || fmt.Sprint(got) != "[[<nil> 10 primeira] [<nil> 20 segunda]]" {
+		t.Errorf("pela posição: %v %v %v", got, found, err)
 	}
 }
 

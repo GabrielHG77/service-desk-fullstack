@@ -72,6 +72,7 @@
             <button type="button" role="menuitem" data-action="copy">Copiar tabela</button>
             <hr>
             <button type="button" role="menuitem" data-action="add-column">Adicionar coluna…</button>
+            <button type="button" role="menuitem" data-action="abas">Escolher a aba de cada arquivo…</button>
             <hr>
             <button type="button" role="menuitem" data-action="choose">Escolher outra pasta…</button>
             <button type="button" role="menuitem" data-action="choose-planilha">Trocar a planilha…</button>
@@ -293,6 +294,50 @@
   <aside class="viz-pane" id="painel-pane" aria-label="Visualizações" hidden></aside>
 </section>
 
+<!-- .sheet: Aba lida de cada arquivo -->
+<div class="sheet-backdrop" id="abas" hidden>
+  <div class="sheet abas-sheet" role="dialog" aria-modal="true" aria-labelledby="abas-title">
+    <header class="sheet-bar">
+      <span></span>
+      <h2 id="abas-title">Aba lida de cada arquivo</h2>
+      <button class="btn small prominent" type="button" data-action="close-abas">OK</button>
+    </header>
+    <div class="abas-body">
+      <section>
+        <h4>Regras automáticas</h4>
+        <p class="abas-help">Valem para todos os arquivos desta aba do app, na ordem: a primeira regra que acha uma aba no arquivo decide qual é lida. Um arquivo com a aba escolhida à mão (embaixo) não segue as regras. Sem regra que sirva: <span id="abas-default"></span></p>
+        <ul class="abas-rules" id="abas-rules" aria-label="Regras"></ul>
+        <div class="abas-add">
+          <select id="abas-rule-kind" aria-label="Tipo de regra"></select>
+          <input type="text" id="abas-rule-text" placeholder="Texto, por exemplo BoQ_Grouped" autocomplete="off" spellcheck="false" aria-label="Texto da regra">
+          <button class="btn small" type="button" id="abas-rule-add">Adicionar regra</button>
+        </div>
+        <div class="abas-suggest-row" id="abas-suggest-row"><span class="abas-help">Sugestões, pelas abas dos arquivos:</span><div class="abas-suggest" id="abas-suggest"></div></div>
+      </section>
+      <section>
+        <h4>Arquivos</h4>
+        <div class="abas-tools">
+          <label class="filter-search">
+            <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m12.4 12.4 4.3 4.3"/></svg>
+            <input type="search" id="abas-q" placeholder="Buscar arquivo ou aba" autocomplete="off" spellcheck="false" aria-label="Buscar arquivo ou aba">
+            <span class="filter-count" id="abas-count"></span>
+          </label>
+          <button class="link" type="button" id="abas-mark-all">Marcar os que aparecem</button>
+          <button class="link" type="button" id="abas-mark-none">Desmarcar</button>
+        </div>
+        <div class="abas-bulk">
+          <span id="abas-sel-count"></span>
+          <select id="abas-bulk-sheet" aria-label="Aba para os arquivos marcados"></select>
+          <button class="btn small" type="button" id="abas-bulk-apply">Usar esta aba nos marcados</button>
+          <button class="btn small" type="button" id="abas-bulk-auto">Voltar ao automático</button>
+        </div>
+        <ul class="abas-files" id="abas-files" aria-label="Arquivos"></ul>
+        <p class="abas-help"><span id="abas-picked"></span> <button class="link" type="button" id="abas-clear">Voltar todos ao automático</button></p>
+      </section>
+    </div>
+  </div>
+</div>
+
 <!-- .sheet: Adicionar coluna -->
 <div class="sheet-backdrop" id="addcol" hidden>
   <div class="sheet addcol-sheet" role="dialog" aria-modal="true" aria-labelledby="addcol-title">
@@ -338,6 +383,12 @@
         <input type="text" id="addcol-name" placeholder="Nome da coluna" autocomplete="off" spellcheck="false" aria-label="Nome da coluna" hidden>
         <p class="addcol-data" id="addcol-data"></p>
         <ul class="addcol-sample" id="addcol-sample" aria-label="Os primeiros valores"></ul>
+        <p class="addcol-q addcol-sub">Os outros arquivos também?</p>
+        <div class="segmented" role="radiogroup" aria-label="Em quais arquivos" id="addcol-scope">
+          <button type="button" role="radio" data-scope="todos" id="addcol-scope-all">Em todos os arquivos, na mesma célula</button>
+          <button type="button" role="radio" data-scope="arquivo" id="addcol-scope-one">Só neste arquivo</button>
+        </div>
+        <div class="addcol-mode" id="addcol-mode" role="radiogroup" aria-label="Qual aba nos outros arquivos"></div>
         <p class="addcol-data" id="addcol-where"></p>
         <p class="addcol-err" id="addcol-err" role="alert"></p>
       </div>
@@ -375,6 +426,9 @@
           </div>
         </div>
         <p class="footer" id="col-footer">Todas as colunas que os arquivos trazem. Desmarque as que não vão para o consolidado; as setas mudam a ordem.</p>
+        <h4>Aba lida de cada arquivo</h4>
+        <div class="group"><button class="row-button" type="button" data-action="abas">Escolher a aba de cada arquivo…</button></div>
+        <p class="footer">Escolha a aba de um arquivo, a mesma aba em vários de uma vez, ou regras automáticas (por exemplo: o nome da aba começa com "BoQ_Grouped").</p>
         <h4>Colunas adicionadas</h4>
         <div class="group added-group">
           <ul class="col-list added-list" id="added-list" aria-label="Colunas adicionadas"></ul>

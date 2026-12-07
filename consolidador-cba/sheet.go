@@ -126,6 +126,10 @@ type sheetTable struct {
 	sstCode  []int32 // shared string -> code, so the common case skips hashing the text
 	date1904 bool
 	note     string
+	// The sheets of the file, the one read and why (sheetpick.go), for the window to show and to choose another.
+	sheets []string
+	sheet  string
+	why    string
 }
 
 func (t *sheetTable) code(c cellValue) int32 {
@@ -175,6 +179,7 @@ func (t *sheetTable) encode(w io.Writer) error {
 	}
 	meta, err := json.Marshal(map[string]any{
 		"head": head, "rows": t.rows(), "strs": t.strs, "nums": t.nums, "date1904": t.date1904, "note": t.note,
+		"sheets": t.sheets, "sheet": t.sheet, "why": t.why,
 	})
 	if err != nil {
 		return err
@@ -194,12 +199,16 @@ func (t *sheetTable) encode(w io.Writer) error {
 
 // readDataSheet reads the sheet named want (or, without it, the first sheet with the consolidation's columns).
 // Problems with the file come back as fileProblem; a file that cannot be read (locked, gone) as the system error.
-func readDataSheet(p, want string) (*sheetTable, error) {
+func readDataSheet(p, want string, spec ...sheetSpec) (*sheetTable, error) {
 	pk, err := openBook(p)
 	if err != nil {
 		return nil, err
 	}
-	t, err := readPackage(pk, want)
+	var sp sheetSpec
+	if len(spec) > 0 {
+		sp = spec[0]
+	}
+	t, err := readPackage(pk, want, sp)
 	if err != nil {
 		if _, ok := err.(fileProblem); ok {
 			return nil, err
@@ -211,14 +220,22 @@ func readDataSheet(p, want string) (*sheetTable, error) {
 
 type sheetRef struct{ name, part string }
 
-func readPackage(pk *xlsxPackage, want string) (*sheetTable, error) {
+func readPackage(pk *xlsxPackage, want string, spec sheetSpec) (*sheetTable, error) {
 	sheets, date1904, sst, err := pk.book()
 	if err != nil {
 		return nil, err
 	}
 
-	pick, note := -1, ""
+	// The sheet chosen for the file or by a rule (sheetpick.go); else the one named want, else the first with the columns.
+	pick, why, missing := spec.choose(pk, sheets, sst)
+	note := ""
+	if pick >= 0 {
+		note = whyText(sheets[pick].name, why, missing)
+	}
 	for i, s := range sheets {
+		if pick >= 0 {
+			break
+		}
 		if s.name == want {
 			pick = i
 			break
@@ -275,8 +292,15 @@ func readPackage(pk *xlsxPackage, want string) (*sheetTable, error) {
 			note = strings.TrimSpace(note + " " + filterNote(sheets[pick].name, hidden))
 		}
 	}
+	if missing != "" && why == "" {
+		note = strings.TrimSpace(fmt.Sprintf(`A aba escolhida para este arquivo ("%s") não existe mais nele: foi lida a aba "%s".`, missing, sheets[pick].name) + " " + note)
+	}
+	names := make([]string, len(sheets))
+	for i, s := range sheets {
+		names[i] = s.name
+	}
 	t := &sheetTable{strs: []string{}, nums: []float64{}, strIdx: map[string]int32{}, numIdx: map[float64]int32{},
-		sstCode: make([]int32, len(sst)), date1904: date1904, note: note}
+		sstCode: make([]int32, len(sst)), date1904: date1904, note: note, sheets: names, sheet: sheets[pick].name, why: why}
 	for i := range t.sstCode {
 		t.sstCode[i] = -1
 	}

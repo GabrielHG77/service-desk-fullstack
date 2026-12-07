@@ -154,20 +154,21 @@ class NativeBridge {
     return this.json("GET", `/api/celulas?id=${encodeURIComponent(id)}&kind=${kind}&sheet=${encodeURIComponent(sheet || "")}&main=${encodeURIComponent(main || "")}`);
   }
   column(id, kind, def, main) {
-    return this.json("GET", `/api/coluna?id=${encodeURIComponent(id)}&kind=${kind}&sheet=${encodeURIComponent(def.sheet)}&col=${def.col}&row=${def.row}&main=${encodeURIComponent(main || "")}`);
+    return this.json("GET", `/api/coluna?id=${encodeURIComponent(id)}&kind=${kind}&sheet=${encodeURIComponent(def.sheet || "")}&col=${def.col}&row=${def.row}` +
+      `${def.index != null ? `&idx=${def.index}` : ""}&main=${encodeURIComponent(main || "")}`);
   }
   saveConfig(c) { return this.json("PUT", "/api/config", c); }
   async pickFolder(kind) { const r = await this.json("POST", "/api/pick-folder?kind=" + kind); return r.cancelled ? null : r.path; }
   scan(path, kind) { return this.json("GET", `/api/scan?kind=${kind}&path=${encodeURIComponent(path)}`); }
   // A aba inteira, linha por linha (grid.go), para as listas BoQ; ou o problema do arquivo.
-  async grid(id, sheet) {
-    const r = await this.json("GET", `/api/grid?id=${encodeURIComponent(id)}&sheet=${encodeURIComponent(sheet)}`);
-    return r.problem ? { error: r.problem } : { grid: r, note: r.note || null };
+  async grid(id, sheet, spec) {
+    const r = await this.json("GET", `/api/grid?id=${encodeURIComponent(id)}&sheet=${encodeURIComponent(sheet)}${specQuery(spec)}`);
+    return r.problem ? { error: r.problem, sheets: r.sheets || [] } : { grid: r, note: r.note || null };
   }
   // A aba já lida pelo programa, só com as colunas que a consolidação usa (ver sheet.go); ou o problema do arquivo.
-  async sheet(id, sheet) {
-    const res = await this.call("GET", `/api/sheet?id=${encodeURIComponent(id)}&sheet=${encodeURIComponent(sheet)}`);
-    if ((res.headers.get("Content-Type") || "").startsWith("application/json")) return { error: (await res.json()).problem };
+  async sheet(id, sheet, spec) {
+    const res = await this.call("GET", `/api/sheet?id=${encodeURIComponent(id)}&sheet=${encodeURIComponent(sheet)}${specQuery(spec)}`);
+    if ((res.headers.get("Content-Type") || "").startsWith("application/json")) { const j = await res.json(); return { error: j.problem, sheets: j.sheets || [] }; }
     return CBA.decodeTable(await res.arrayBuffer());
   }
   // bytes prontos (CSV) ou a tabela, que o programa transforma em Excel (exportTable em core.js).
@@ -196,11 +197,17 @@ class NativeBridge {
 }
 
 // Duas fontes com o mesmo formato, como um repositório com uma implementação real e uma de exemplo (a "preview").
+// A aba escolhida para o arquivo e as regras da aba (sheetpick.go), no pedido de leitura.
+function specQuery(spec) {
+  if (!spec) return "";
+  return (spec.pick ? `&pick=${encodeURIComponent(spec.pick)}` : "") + (spec.rules && spec.rules.length ? `&rules=${encodeURIComponent(JSON.stringify(spec.rules))}` : "");
+}
+
 class FolderSource {
   constructor(native, path, kind) { this.native = native; this.path = path; this.kind = kind; }
   list() { return this.native.scan(this.path, this.kind); }
   // Lista BoQ: o programa escolhe a aba (a protegida, senão a BoQ_Grouped; ver boqSheet em grid.go).
-  load(file, sheet) { return this.kind === "boq" ? this.native.grid(file.id, "") : this.native.sheet(file.id, sheet); }
+  load(file, sheet, spec) { return this.kind === "boq" ? this.native.grid(file.id, "", spec) : this.native.sheet(file.id, sheet, spec); }
 }
 
 class SampleSource {
@@ -246,6 +253,7 @@ class AppModel {
     this.settings = { ...CBA.defaultSettings(), theme: themeOf(document.documentElement.dataset.theme) };
     this.settingsOpen = false;
     this.addCol = null;          // Adicionar coluna aberta
+    this.abas = null;            // Aba lida de cada arquivo aberta ({ query })
     this.colCache = new Map();   // os valores de cada coluna adicionada, por arquivo
     this.toast = null;
     this.planilha = null;      // { path, exists, rows, keys: Map "doc|item" -> arquivo, error }
@@ -257,7 +265,7 @@ class AppModel {
     this.update = null;        // a atualização do app: { current, latest, ready, busy, previous, error }
     this.pdfs = {};            // Exportar PDF do Painel e do Conferir: cada view registra como faz o seu
     observable(this, ["phase", "mode", "kind", "available", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
-      "selection", "search", "sort", "settings", "settingsOpen", "addCol", "toast", "planilha", "show", "colFilters", "confirm", "conference", "painel", "update"]);
+      "selection", "search", "sort", "settings", "settingsOpen", "addCol", "abas", "toast", "planilha", "show", "colFilters", "confirm", "conference", "painel", "update"]);
   }
 
   // Como .task {}: roda uma vez quando a tela aparece.
@@ -273,6 +281,11 @@ class AppModel {
         hidden: CBA.cleanColumns(c.hidden),
         boqColumns: CBA.cleanColumns(c.boqColumns),
         boqHidden: CBA.cleanColumns(c.boqHidden),
+        // A aba lida de cada arquivo (escolhida à mão) e as regras que escolhem a aba, de cada aba do app.
+        sheetPicks: c.sheetPicks && typeof c.sheetPicks === "object" ? c.sheetPicks : {},
+        sheetRules: Array.isArray(c.sheetRules) ? c.sheetRules : [],
+        boqSheetPicks: c.boqSheetPicks && typeof c.boqSheetPicks === "object" ? c.boqSheetPicks : {},
+        boqSheetRules: Array.isArray(c.boqSheetRules) ? c.boqSheetRules : [],
         // As colunas adicionadas pela célula (Adicionar coluna), de cada aba.
         added: Array.isArray(c.added) ? c.added : [],
         boqAdded: Array.isArray(c.boqAdded) ? c.boqAdded : [],
@@ -388,11 +401,16 @@ class AppModel {
     const files = this.files.map((f) => ({ ...f }));
     const todo = files.filter((f) => !f.temp);
     const kind = this.kind;
-    const keyOf = (f) => [kind, this.mode, f.rel, f.size, f.modified, kind === "boq" ? "boq" : s.sheet].join("\u0000");
+    const specOf = (f) => ({ pick: (s[this.picksKey(kind)] || {})[f.rel] || "", rules: s[this.rulesKey(kind)] || [] });
+    const keyOf = (f) => [kind, this.mode, f.rel, f.size, f.modified, kind === "boq" ? "boq" : s.sheet, JSON.stringify(specOf(f))].join("\u0000");
     const done = new Array(todo.length); // por arquivo, na ordem da pasta: { part, msgs }
     this.busy = true;
     const settle = (i, data) => {
       const f = todo[i];
+      // As abas do arquivo, a lida e por quê: para a janela de escolher a aba.
+      f.sheets = data.sheets || (data.grid && data.grid.sheets) || [];
+      f.sheetRead = data.sheet || (data.grid && data.grid.sheet) || "";
+      f.sheetWhy = data.why || (data.grid && data.grid.reason) || "";
       const fail = (text) => {
         f.status = "error"; f.note = text; f.rows = 0;
         done[i] = { msgs: [{ level: "error", file: f.rel, text }] };
@@ -436,7 +454,7 @@ class AppModel {
         f.status = "reading";
         report();
         let data;
-        try { data = await this.source.load(f, s.sheet); }
+        try { data = await this.source.load(f, s.sheet, specOf(f)); }
         catch (err) {
           // Um erro do pedido (arquivo bloqueado, conexão), e não do arquivo, não fica guardado: um arquivo bloqueado
           // agora pode abrir no próximo Atualizar.
@@ -493,6 +511,25 @@ class AppModel {
     this.updatedAt = new Date();
   }
 
+  // ---------- Aba lida de cada arquivo ----------
+
+  picksKey(kind = this.kind) { return kind === "boq" ? "boqSheetPicks" : "sheetPicks"; }
+  rulesKey(kind = this.kind) { return kind === "boq" ? "boqSheetRules" : "sheetRules"; }
+  sheetPicks() { return this.settings[this.picksKey()] || {}; }
+  sheetRules() { return this.settings[this.rulesKey()] || []; }
+  openAbas(query = "") {
+    if (this.mode !== "folder") { this.notify("Abra uma pasta para escolher a aba de cada arquivo.", "info"); return; }
+    this.settingsOpen = false;
+    this.abas = { query };
+  }
+  // A aba de alguns arquivos (sheet ""= volta ao automático: as regras e o padrão do app).
+  setSheetPick(rels, sheet) {
+    const picks = { ...this.sheetPicks() };
+    for (const rel of rels) { if (sheet) picks[rel] = sheet; else delete picks[rel]; }
+    this.updateSettings({ [this.picksKey()]: picks });
+  }
+  setSheetRules(rules) { this.updateSettings({ [this.rulesKey()]: rules }); }
+
   // ---------- Adicionar coluna ----------
 
   addedKey(kind = this.kind) { return kind === "boq" ? "boqAdded" : "added"; }
@@ -511,9 +548,11 @@ class AppModel {
     if (!name) return "Dê um nome para a coluna.";
     const taken = [...CBA.BASE_COLS, ...(this.available[this.kind] || []), ...this.addedCols().map((d) => d.name)];
     if (taken.some((c) => CBA.canon(c) === CBA.canon(name))) return `Já existe uma coluna "${name}" nesta aba: escolha outro nome.`;
-    this.updateSettings({ [this.addedKey()]: [...this.addedCols(), { name, sheet: def.sheet, col: def.col, row: def.row }] });
+    const one = def.scope === "arquivo";
+    this.updateSettings({ [this.addedKey()]: [...this.addedCols(), { name, sheet: def.sheet, col: def.col, row: def.row,
+      scope: one ? "arquivo" : "todos", file: def.file, sheetMode: one ? "nome" : def.sheetMode || "nome", index: def.index }] });
     this.addCol = null;
-    this.notify(`Coluna "${name}" adicionada: de ${colLetter(def.col)}${def.row + 1} até o fim da coluna, na aba "${def.sheet}" de cada arquivo.`, "ok");
+    this.notify(`Coluna "${name}" adicionada: de ${colLetter(def.col)}${def.row + 1} até o fim da coluna, ${addedWhere({ ...def, scope: one ? "arquivo" : "todos" })}.`, "ok");
     return "";
   }
   removeAddedCol(kind, i) {
@@ -529,10 +568,15 @@ class AppModel {
     const jobs = [];
     todo.forEach((f, i) => { if (done[i] && done[i].part) for (const def of defs) jobs.push([f, done[i], def]); });
     const results = await Promise.all(jobs.map(async ([f, d, def]) => {
-      const ck = keyOf(f) + "\u0000" + [def.sheet, def.col, def.row, sheet].join("\u0000");
+      // Só no arquivo dela, ou em todos na mesma posição: a aba pelo nome, a que o app lê de cada um, ou a da mesma posição.
+      if (def.scope === "arquivo" && def.file && f.rel !== def.file) return [f, d, def, { skip: true }];
+      const mode = def.scope === "arquivo" || f.rel === def.file ? "nome" : def.sheetMode || "nome";
+      const ask = mode === "lida" ? { sheet: f.sheetRead } : mode === "posicao" ? { sheet: "", index: def.index || 0 } : { sheet: def.sheet };
+      if (mode === "lida" && !f.sheetRead) return [f, d, def, { skip: true }];
+      const ck = keyOf(f) + "\u0000" + [ask.sheet, ask.index, def.col, def.row, f.sheetRead || sheet].join("\u0000");
       let r = this.colCache.get(ck);
       if (!r) {
-        try { r = await this.native.column(f.id, kind, def, sheet); if (!r.problem) this.colCache.set(ck, r); }
+        try { r = await this.native.column(f.id, kind, { ...ask, col: def.col, row: def.row }, f.sheetRead || sheet); if (!r.problem) this.colCache.set(ck, r); }
         catch (err) { r = { problem: err.message }; }
       }
       return [f, d, def, r];
@@ -541,8 +585,14 @@ class AppModel {
     const keyOfRow = (doc, item) => (kind === "boq" ? CBA.keyPart(item) : CBA.keyPart(doc) + "|" + CBA.keyPart(item));
     for (const [f, d, def, r] of results) {
       if (!d.part.chars.includes(def.name)) d.part.chars.push(def.name);
+      if (r.skip) continue;
       if (r.problem) { d.msgs.push({ level: "warn", file: f.rel, text: `Coluna adicionada "${def.name}": ${r.problem}` }); continue; }
-      if (!r.found) { d.msgs.push({ level: "info", file: f.rel, text: `Sem a aba "${def.sheet}": a coluna adicionada "${def.name}" ficou em branco.` }); continue; }
+      if (!r.found) {
+        d.msgs.push({ level: "info", file: f.rel, text: def.sheetMode === "posicao" && f.rel !== def.file
+          ? `Sem a ${(def.index || 0) + 1}ª aba: a coluna adicionada "${def.name}" ficou em branco.`
+          : `Sem a aba "${def.sheet}": a coluna adicionada "${def.name}" ficou em branco.` });
+        continue;
+      }
       const vals = new Map();
       for (const [doc, item, v] of r.entries) { const k = keyOfRow(doc, item); if (!vals.has(k)) vals.set(k, v); }
       for (const row of d.part.rows) {
@@ -557,7 +607,7 @@ class AppModel {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.native.saveConfig(this.settings).catch((err) => this.notify(err.message, "error")), 300);
     // Só o que muda a tabela aberta a refaz: a lista do outro processo, o tema e a cópia .bak não.
-    const other = this.kind === "boq" ? ["columns", "hidden", "added", "sheet", "repeated"] : ["boqColumns", "boqHidden", "boqAdded"];
+    const other = this.kind === "boq" ? ["columns", "hidden", "added", "sheet", "repeated", "sheetPicks", "sheetRules"] : ["boqColumns", "boqHidden", "boqAdded", "boqSheetPicks", "boqSheetRules"];
     if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme" || k === "kind" || k === "autoUpdate" || k === "visuals" || k === "boqVisuals" || other.includes(k))) return;
     // A chave ou o campo mudam na hora; a tabela é refeita logo depois, para a tela poder mostrar a mudança antes
     // (com os arquivos do SAP, refazer leva um ou dois segundos, e com as características fora da lista, mais).
@@ -693,7 +743,8 @@ class AppModel {
   async excluirOps(ops) {
     const byRel = new Map(this.files.map((f) => [f.rel, f]));
     const res = this.result;
-    const body = { sheet: this.settings.sheet, backup: this.settings.backup, ops: ops.map((op) => {
+    const fileSheets = Object.fromEntries(this.files.filter((f) => f.sheetRead).map((f) => [f.id, f.sheetRead]));
+    const body = { sheet: this.settings.sheet, backup: this.settings.backup, fileSheets, ops: ops.map((op) => {
       const items = [];
       if (op.what !== "column") for (const r of op.rows) {
         for (const rel of res.keyFiles.get(rowKey(r)) || [r.file]) {
@@ -1540,11 +1591,16 @@ function Issues(model) {
     const ICONS = { error: icon("error", "tint-red"), warn: icon("warn", "tint-orange"), info: icon("info", "tint-blue") };
     $("issues-list").innerHTML = sorted.map((m) =>
       `<li>${ICONS[m.level]}<span>${m.file ? `<span class="file">${esc(model.fileName(m.file))}</span>: ` : ""}${esc(m.text)}` +
-      `</span></li>`
+      `${m.file && (m.level === "error" || /\baba\b/.test(m.text)) && model.mode === "folder" ? ` <button class="link" type="button" data-abas="${esc(m.file)}">Escolher a aba…</button>` : ""}</span></li>`
     ).join("");
     if (r !== lastResult) { box.open = errors > 0 || warns > 0; lastResult = r; }
   });
 }
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest && ev.target.closest("[data-abas]");
+  if (b && window.cbaModel) window.cbaModel.openAbas(b.dataset.abas);
+});
 
 // Tabela "lazy", como um LazyVStack: só as linhas visíveis existem no documento.
 class LazyTable {
@@ -1858,7 +1914,7 @@ function ColumnPicker(model) {
     const defs = model.addedCols(kind);
     $("added-list").innerHTML = defs.length
       ? defs.map((d, i) => `<li><span class="name" title="${esc(d.name)}">${esc(d.name)}</span>` +
-        `<span class="hint">aba ${esc(d.sheet)} · ${colLetter(d.col)}${d.row + 1} para baixo</span>` +
+        `<span class="hint">${colLetter(d.col)}${d.row + 1} para baixo · ${esc(addedWhere(d))}</span>` +
         `<button class="link" type="button" data-remove-added="${i}" aria-label="Tirar a coluna ${esc(d.name)}">Tirar</button></li>`).join("")
       : `<li class="note">Nenhuma.</li>`;
     const here = kind === model.kind;
@@ -1904,6 +1960,159 @@ function ColumnPicker(model) {
   return { open(k) { kind = k; query = ""; search.value = ""; list.scrollTop = 0; draw(); drawAdded(); } };
 }
 
+// Aba lida de cada arquivo: as regras automáticas (valem para todos os arquivos da aba do app, na ordem; a primeira
+// que acha uma aba decide) e, embaixo, cada arquivo com a aba que foi lida e um seletor para escolher outra; marcando
+// vários arquivos, a mesma aba em todos de uma vez. Sugestões prontas a partir das abas que os arquivos têm.
+const RULE_KINDS = [["comeca", "O nome da aba começa com", true], ["nome", "A aba se chama", true], ["contem", "O nome da aba contém", true],
+  ["termina", "O nome da aba termina com", true], ["coluna", "A aba tem a coluna", true], ["protegida", "É a aba protegida (cadeado)", false],
+  ["primeira", "É a primeira aba", false], ["ultima", "É a última aba", false]];
+function ruleText(r) {
+  const k = RULE_KINDS.find((x) => x[0] === r.kind);
+  return k ? (k[2] ? `${k[1]} “${r.text}”` : k[1]) : r.kind;
+}
+// A regra serve em quantos arquivos (pelos nomes das abas; "coluna" e "protegida" só o programa sabe).
+function ruleHits(r, files) {
+  const t = fold(String(r.text || "").trim());
+  const ok = (names) => {
+    switch (r.kind) {
+      case "nome": return names.some((n) => fold(n.trim()) === t);
+      case "contem": return names.some((n) => fold(n).includes(t));
+      case "comeca": return names.some((n) => fold(n.trim()).startsWith(t));
+      case "termina": return names.some((n) => fold(n.trim()).endsWith(t));
+      case "primeira": case "ultima": return names.length > 0;
+      default: return null;
+    }
+  };
+  const known = files.filter((f) => f.sheets && f.sheets.length);
+  const hits = known.map((f) => ok(f.sheets));
+  return hits.includes(null) ? null : [hits.filter(Boolean).length, known.length];
+}
+function SheetsView(model) {
+  const back = $("abas"), list = $("abas-files"), q = $("abas-q"), kindSel = $("abas-rule-kind"), textIn = $("abas-rule-text");
+  let marked = new Set(), lastFocus = null;
+  const files = () => model.files.filter((f) => !f.temp);
+  kindSel.innerHTML = RULE_KINDS.map(([k, label]) => `<option value="${k}">${label}</option>`).join("");
+  const why = (f) => {
+    const w = f.sheetWhy || "";
+    if (f.status === "error") return { text: f.note || "Não foi lido", err: true };
+    if (!f.sheetRead) return { text: f.status === "reading" || f.status === "pending" ? "Lendo…" : "" };
+    if (w === "escolhida") return { text: "escolhida à mão" };
+    if (/^regra/.test(w)) return { text: "pela " + w.replace(/:.*/, "") };
+    return { text: { protegida: "a protegida (cadeado)", agrupada: "a BoQ_Grouped mais nova", BoQ: "a aba BoQ" }[w] || "padrão do app" };
+  };
+  function draw() {
+    if (back.hidden) return;
+    const all = files(), picks = model.sheetPicks(), rules = model.sheetRules();
+    $("abas-title").textContent = `Aba lida de cada arquivo · ${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}`;
+    $("abas-default").textContent = model.kind === "boq"
+      ? "a aba protegida (com cadeado); senão a BoQ_Grouped mais nova; senão a aba BoQ."
+      : `a aba "${model.settings.sheet}" (Ajustes > Planilha) ou, sem ela, a primeira com Sales Doc., Item e Internal char no.`;
+    // regras
+    $("abas-rules").innerHTML = rules.length ? rules.map((r, i) => {
+      const h = ruleHits(r, all);
+      return `<li><span class="num">${i + 1}</span><span class="txt">${esc(ruleText(r))}</span>` +
+        `<span class="hits">${h ? `acha aba em ${fmtInt(h[0])} de ${fmtInt(h[1])} arquivos` : ""}</span>` +
+        `<button class="move" type="button" data-rule-move="-1" data-at="${i}" aria-label="Subir a regra"${i === 0 ? " disabled" : ""}><svg viewBox="0 0 20 20" aria-hidden="true">${ICON.up}</svg></button>` +
+        `<button class="move" type="button" data-rule-move="1" data-at="${i}" aria-label="Descer a regra"${i === rules.length - 1 ? " disabled" : ""}><svg viewBox="0 0 20 20" aria-hidden="true">${ICON.down}</svg></button>` +
+        `<button class="link" type="button" data-rule-del="${i}">Tirar</button></li>`;
+    }).join("") : `<li class="note">Nenhuma regra: vale o padrão do app.</li>`;
+    textIn.hidden = !RULE_KINDS.find((k) => k[0] === kindSel.value)[2];
+    // sugestões: as abas que mais arquivos têm, e o começo comum dos nomes (BoQ_Grouped_02072026 145339 -> BoQ_Grouped)
+    const count = new Map(), prefix = new Map();
+    for (const f of all) {
+      for (const n of new Set(f.sheets || [])) count.set(n, (count.get(n) || 0) + 1);
+      for (const p of new Set((f.sheets || []).map((n) => n.replace(/[\d\s_\-.]+$/, "")).filter((p) => p.length >= 3))) prefix.set(p, (prefix.get(p) || 0) + 1);
+    }
+    const sug = [];
+    for (const [p, n] of [...prefix].sort((a, b) => b[1] - a[1]).slice(0, 4))
+      if (![...count.keys()].every((k) => k === p)) sug.push({ kind: "comeca", text: p, n });
+    for (const [name, n] of [...count].sort((a, b) => b[1] - a[1]).slice(0, 6)) sug.push({ kind: "nome", text: name, n });
+    const has = (r) => rules.some((x) => x.kind === r.kind && fold(x.text || "") === fold(r.text || ""));
+    $("abas-suggest").innerHTML = sug.filter((r) => !has(r)).slice(0, 8).map((r) =>
+      `<button class="chip-btn" type="button" data-sug="${esc(JSON.stringify({ kind: r.kind, text: r.text }))}">${r.kind === "comeca" ? "Começa com" : "Se chama"} “${esc(r.text)}” <span>${fmtInt(r.n)} arq.</span></button>`).join("");
+    $("abas-suggest-row").hidden = !$("abas-suggest").innerHTML;
+    // arquivos
+    const query = fold(q.value.trim());
+    const shown = all.filter((f) => !query || fold(f.rel).includes(query) || fold(f.sheetRead || "").includes(query));
+    marked = new Set([...marked].filter((rel) => all.some((f) => f.rel === rel)));
+    list.innerHTML = shown.length ? shown.map((f) => {
+      const pick = picks[f.rel] || "", w = why(f), names = f.sheets || [];
+      const opts = `<option value=""${pick ? "" : " selected"}>Automático${!pick && f.sheetRead ? ` (lê “${esc(f.sheetRead)}”)` : ""}</option>` +
+        names.map((n) => `<option value="${esc(n)}"${n === pick ? " selected" : ""}>${esc(n)}</option>`).join("") +
+        (pick && !names.includes(pick) ? `<option value="${esc(pick)}" selected>${esc(pick)} (não existe mais)</option>` : "");
+      return `<li class="${pick ? "picked" : ""}"><input type="checkbox" data-mark="${esc(f.rel)}"${marked.has(f.rel) ? " checked" : ""} aria-label="Marcar ${esc(f.rel)}">` +
+        `<span class="name" title="${esc(f.rel)}">${esc(f.rel)}</span>` +
+        `<select data-sheet-pick="${esc(f.rel)}"${names.length || pick ? "" : " disabled"} aria-label="Aba de ${esc(f.rel)}">${opts}</select>` +
+        `<span class="why${w.err ? " err" : ""}" title="${esc(w.text)}">${esc(w.text)}</span></li>`;
+    }).join("") : `<li class="note">Nenhum arquivo com esse nome.</li>`;
+    $("abas-count").textContent = query ? `${fmtInt(shown.length)} de ${fmtInt(all.length)} arquivos` : `${fmtInt(all.length)} arquivos`;
+    // marcados: a aba em comum
+    const sel = all.filter((f) => marked.has(f.rel));
+    const union = new Map();
+    for (const f of sel) for (const n of new Set(f.sheets || [])) union.set(n, (union.get(n) || 0) + 1);
+    $("abas-bulk-sheet").innerHTML = [...union].sort((a, b) => b[1] - a[1]).map(([n, k]) => `<option value="${esc(n)}">${esc(n)} (em ${fmtInt(k)} de ${fmtInt(sel.length)})</option>`).join("");
+    $("abas-sel-count").textContent = sel.length ? `${plural(sel.length, "arquivo marcado", "arquivos marcados")}:` : "Marque arquivos para escolher a mesma aba em todos.";
+    $("abas-bulk-sheet").disabled = $("abas-bulk-apply").disabled = !union.size;
+    $("abas-bulk-auto").disabled = !sel.length;
+    $("abas-picked").textContent = Object.keys(picks).length ? `${plural(Object.keys(picks).length, "arquivo com a aba escolhida à mão", "arquivos com a aba escolhida à mão")}.` : "";
+  }
+  model.observe(["abas"], () => {
+    const open = !!model.abas;
+    if (open && back.hidden) {
+      lastFocus = document.activeElement;
+      back.hidden = false;
+      marked = new Set();
+      q.value = model.abas.query || "";
+      draw();
+      (model.abas.query ? list.querySelector("select") : q)?.focus();
+    }
+    if (!open && !back.hidden) { back.hidden = true; if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); }
+  });
+  model.observe(["files", "settings", "result", "busy"], draw);
+  q.addEventListener("input", draw);
+  kindSel.addEventListener("change", () => { textIn.hidden = !RULE_KINDS.find((k) => k[0] === kindSel.value)[2]; if (!textIn.hidden) textIn.focus(); });
+  const addRule = (r) => {
+    if (RULE_KINDS.find((k) => k[0] === r.kind)[2] && !String(r.text || "").trim()) { textIn.focus(); return; }
+    model.setSheetRules([...model.sheetRules(), { kind: r.kind, ...(r.text ? { text: String(r.text).trim() } : {}) }]);
+    textIn.value = "";
+  };
+  $("abas-rule-add").addEventListener("click", () => addRule({ kind: kindSel.value, text: textIn.value }));
+  textIn.addEventListener("keydown", (ev) => { if (ev.key === "Enter") addRule({ kind: kindSel.value, text: textIn.value }); });
+  $("abas-suggest").addEventListener("click", (ev) => { const b = ev.target.closest("[data-sug]"); if (b) addRule(JSON.parse(b.dataset.sug)); });
+  $("abas-rules").addEventListener("click", (ev) => {
+    const rules = model.sheetRules().slice();
+    const d = ev.target.closest("[data-rule-del]");
+    if (d) { rules.splice(+d.dataset.ruleDel, 1); model.setSheetRules(rules); return; }
+    const m = ev.target.closest("[data-rule-move]");
+    if (m && !m.disabled) { const i = +m.dataset.at, j = i + +m.dataset.ruleMove; [rules[i], rules[j]] = [rules[j], rules[i]]; model.setSheetRules(rules); }
+  });
+  list.addEventListener("change", (ev) => {
+    const s = ev.target.closest("[data-sheet-pick]");
+    if (s) { model.setSheetPick([s.dataset.sheetPick], s.value); return; }
+    const m = ev.target.closest("[data-mark]");
+    if (m) { if (m.checked) marked.add(m.dataset.mark); else marked.delete(m.dataset.mark); draw(); }
+  });
+  const shownRels = () => [...list.querySelectorAll("[data-mark]")].map((x) => x.dataset.mark);
+  $("abas-mark-all").addEventListener("click", () => { for (const r of shownRels()) marked.add(r); draw(); });
+  $("abas-mark-none").addEventListener("click", () => { marked = new Set(); draw(); });
+  $("abas-bulk-apply").addEventListener("click", () => {
+    const sheet = $("abas-bulk-sheet").value;
+    const rels = files().filter((f) => marked.has(f.rel) && (f.sheets || []).includes(sheet)).map((f) => f.rel);
+    if (sheet && rels.length) { model.setSheetPick(rels, sheet); model.notify(`A aba “${sheet}” vai ser lida em ${plural(rels.length, "arquivo", "arquivos")}.`, "ok"); }
+  });
+  $("abas-bulk-auto").addEventListener("click", () => { model.setSheetPick([...marked], ""); });
+  $("abas-clear").addEventListener("click", () => model.setSheetPick(Object.keys(model.sheetPicks()), ""));
+  back.addEventListener("click", (ev) => { if (ev.target === back) model.abas = null; });
+}
+
+// Onde a coluna adicionada é lida, em palavras.
+function addedWhere(d) {
+  if (d.scope === "arquivo") return `só em ${d.file || "um arquivo"} (aba "${d.sheet}")`;
+  if (d.sheetMode === "lida") return "em todos os arquivos, na aba que o app lê de cada um";
+  if (d.sheetMode === "posicao") return `em todos os arquivos, na ${(d.index || 0) + 1}ª aba de cada um`;
+  return `em todos os arquivos, na aba "${d.sheet}"`;
+}
+
 // A letra da coluna do Excel (0 = A, 26 = AA).
 function colLetter(n) {
   let s = "";
@@ -1919,7 +2128,7 @@ function AddColumnView(model) {
   const back = $("addcol"), grid = $("addcol-grid"), sizer = $("addcol-sizer"), layer = $("addcol-layer"), nameIn = $("addcol-name");
   const fileQ = $("addcol-file-q"), fileList = $("addcol-files"), sheetSel = $("addcol-sheet"), cellQ = $("addcol-cell-q"), hits = $("addcol-hits");
   const CW = 132, RH = 26, HW = 56, HH = 26; // largura da coluna, altura da linha, cabeçalhos
-  let data = null, width = 0, sel = null, rename = false, token = 0, lastFocus = null, fileRel = "", frame = 0;
+  let data = null, width = 0, sel = null, rename = false, token = 0, lastFocus = null, fileRel = "", frame = 0, scope = "todos", sheetMode = "nome";
   const files = () => model.files.filter((f) => !f.temp && f.status !== "error");
   const textOf = (v) => (v == null ? "" : typeof v === "number" ? CBA.fmtNum(v, model.settings.decimal) : String(v));
   const cell = (r, c) => textOf((data.rows[r] || [])[c]);
@@ -1947,11 +2156,13 @@ function AddColumnView(model) {
     hits.innerHTML = ""; hits.hidden = true;
     step();
     let r;
-    try { r = await model.native.cells(f.id, model.kind, sheet, model.settings.sheet); }
+    try { r = await model.native.cells(f.id, model.kind, sheet, f.sheetRead || model.settings.sheet); }
     catch (err) { r = { problem: err.message }; }
     if (my !== token) return;
     if (r.problem) { $("addcol-size").textContent = r.problem; sheetSel.innerHTML = ""; return; }
     data = { ...r, file: f };
+    // A aba que o app lê deste arquivo: nos outros arquivos, a que ele lê de cada um; outra: a que tem esse nome.
+    sheetMode = f.sheetRead && r.sheet === f.sheetRead ? "lida" : "nome";
     width = Math.max(0, ...data.rows.map((x) => x.length));
     sheetSel.innerHTML = r.sheets.map((n) => `<option value="${esc(n)}"${n === r.sheet ? " selected" : ""}>${esc(n)}</option>`).join("");
     $("addcol-sheet-note").textContent = r.sheets.length > 1 ? `${r.sheets.length} abas neste arquivo` : "1 aba";
@@ -2084,7 +2295,22 @@ function AddColumnView(model) {
       : `Abaixo de ${addr} não há nada neste arquivo. Os outros arquivos da aba podem ter.`;
     $("addcol-sample").innerHTML = vals.map(([r, t]) => `<li><b>${col}${r + 1}</b><span>${esc(t.length > 60 ? t.slice(0, 60) + "…" : t)}</span></li>`).join("") +
       (count > vals.length ? `<li class="note">e mais ${fmtInt(count - vals.length)}</li>` : "");
-    $("addcol-where").textContent = `A coluna vale para todos os arquivos da aba ${kindLabel()}: a aba "${data.sheet}" e a célula ${addr} em cada um. Cada valor vai para o item da mesma linha (${model.kind === "boq" ? "SAP POS Number" : "Sales Doc. e Item"}).`;
+    // Onde mais: em todos os arquivos (a mesma célula; a aba pelo nome, a lida de cada um ou a da mesma posição) ou só neste.
+    const all = files(), index = data.sheets.indexOf(data.sheet);
+    const byName = all.filter((f) => (f.sheets || []).some((n) => n.trim().toLowerCase() === data.sheet.trim().toLowerCase())).length;
+    const byPos = all.filter((f) => (f.sheets || []).length > index).length;
+    for (const b of document.querySelectorAll("#addcol-scope [data-scope]")) b.setAttribute("aria-checked", String(b.dataset.scope === scope));
+    $("addcol-scope-all").textContent = `Em todos os ${fmtInt(all.length)} arquivos, na mesma célula (${addr})`;
+    $("addcol-scope-one").textContent = `Só em ${data.file.name}`;
+    $("addcol-mode").hidden = scope !== "todos";
+    $("addcol-mode").innerHTML = [
+      ["lida", `A aba que o app lê de cada arquivo`, ""],
+      ["nome", `A aba que se chama “${data.sheet}”`, `${fmtInt(byName)} de ${fmtInt(all.length)} arquivos têm`],
+      ["posicao", `A ${index + 1}ª aba de cada arquivo`, `${fmtInt(byPos)} de ${fmtInt(all.length)} arquivos têm`]
+    ].map(([m, label, note]) => `<label class="viz-check"><input type="radio" name="addcol-mode" value="${m}"${m === sheetMode ? " checked" : ""}>${esc(label)}` +
+      `${note ? `<span class="addcol-note"> · ${esc(note)}</span>` : ""}</label>`).join("");
+    $("addcol-where").textContent = `${scope === "todos" ? `Nos outros arquivos, a mesma célula ${addr} ${sheetMode === "lida" ? "na aba que o app lê de cada um" : sheetMode === "posicao" ? `na ${index + 1}ª aba` : `na aba “${data.sheet}”`}` : "Os outros arquivos ficam com a coluna em branco"}. ` +
+      `Cada valor vai para o item da mesma linha (${model.kind === "boq" ? "SAP POS Number" : "Sales Doc. e Item"}).`;
     $("addcol-ok").disabled = !nameNow();
   }
   const nameNow = () => {
@@ -2100,7 +2326,7 @@ function AddColumnView(model) {
       const list = files();
       const first = (model.selection && model.selection[0]) || model.anchor || (list[0] && list[0].rel);
       $("addcol-title").textContent = `Adicionar coluna · ${kindLabel()}`;
-      fileQ.value = ""; cellQ.value = ""; sel = null; rename = false; nameIn.value = "";
+      fileQ.value = ""; cellQ.value = ""; sel = null; rename = false; nameIn.value = ""; scope = "todos";
       load(first, "");
       fileQ.focus();
     }
@@ -2120,9 +2346,12 @@ function AddColumnView(model) {
   nameIn.addEventListener("input", () => { $("addcol-ok").disabled = !nameIn.value.trim(); $("addcol-err").textContent = ""; document.querySelector('#addcol-steps [data-step="3"]').classList.toggle("done", !!nameIn.value.trim()); });
   function ok() {
     if (!sel || !data || $("addcol-ok").disabled) return;
-    $("addcol-err").textContent = model.saveAddedCol({ name: nameNow(), sheet: data.sheet, col: sel.c, row: sel.r });
+    $("addcol-err").textContent = model.saveAddedCol({ name: nameNow(), sheet: data.sheet, col: sel.c, row: sel.r, scope, file: data.file.rel,
+      sheetMode, index: data.sheets.indexOf(data.sheet) });
   }
   $("addcol-ok").addEventListener("click", ok);
+  $("addcol-scope").addEventListener("click", (ev) => { const b = ev.target.closest("[data-scope]"); if (b) { scope = b.dataset.scope; step(); } });
+  $("addcol-mode").addEventListener("change", (ev) => { if (ev.target.name === "addcol-mode") { sheetMode = ev.target.value; step(); } });
   nameIn.addEventListener("keydown", (ev) => { if (ev.key === "Enter") ok(); });
   back.addEventListener("click", (ev) => { if (ev.target === back) model.addCol = null; });
 }
@@ -2711,6 +2940,7 @@ function mount(model) {
   ConferenciaView(model);
   PainelView(model);
   AddColumnView(model);
+  SheetsView(model);
   UpdateBar(model);
   Toast(model);
 
@@ -2739,6 +2969,8 @@ function mount(model) {
     copy: () => model.copyTable(),
     settings: () => { model.settingsOpen = true; },
     "add-column": () => model.openAddCol(),
+    abas: () => model.openAbas(),
+    "close-abas": () => { model.abas = null; },
     "close-addcol": () => { model.addCol = null; },
     "close-settings": () => { model.settingsOpen = false; },
     "reset-settings": () => model.resetSettings(),
@@ -2758,6 +2990,7 @@ function mount(model) {
     else if (ev.ctrlKey && k === "s") { ev.preventDefault(); if (!$("primary").disabled && $("primary").dataset.action === "gravar") model.gravar(); }
     else if (ev.key === "Escape" && model.confirm) model.confirm = null;
     else if (ev.key === "Escape" && model.addCol) model.addCol = null;
+    else if (ev.key === "Escape" && model.abas) model.abas = null;
     else if (ev.key === "Escape" && model.conference) { if (!boards.conf.closePane()) model.conference = null; }
     else if (ev.key === "Escape" && model.painel) { if (!boards.painel.closePane()) model.painel = null; }
     else if (ev.ctrlKey && k === ",") { ev.preventDefault(); model.settingsOpen = true; }

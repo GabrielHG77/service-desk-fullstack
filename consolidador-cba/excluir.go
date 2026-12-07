@@ -36,6 +36,8 @@ type excluirReq struct {
 	Backup   *bool         `json:"backup"` // the spreadsheet's own .bak, as Gravar does
 	Copies   string        `json:"-"`      // where the copies of the files go
 	Ops      []excluirOp   `json:"ops"`    // several deletions at once; empty = the one above
+	// The sheet the app read of each file (file id, then its path; sheetpick.go): the one to change.
+	FileSheets map[string]string `json:"fileSheets"`
 }
 
 type excluirResult struct {
@@ -238,9 +240,12 @@ func excluirSap(p string, req excluirReq, items []excluirItem) (bool, []string, 
 		return false, nil, err
 	}
 	defer f.Close()
-	sheet := ""
+	sheet, want := "", req.Sheet
+	if s := req.FileSheets[p]; s != "" {
+		want = s // the sheet the app read of this file
+	}
 	for _, s := range f.GetSheetList() {
-		if strings.EqualFold(strings.TrimSpace(s), strings.TrimSpace(req.Sheet)) {
+		if strings.EqualFold(strings.TrimSpace(s), strings.TrimSpace(want)) {
 			sheet = s
 		}
 	}
@@ -332,7 +337,7 @@ func excluirSap(p string, req excluirReq, items []excluirItem) (bool, []string, 
 // excluirBoq changes the sheet of a BoQ list that the app reads (the protected one, else BoQ_Grouped, else BoQ): a
 // row is every row of the SAP POS Number, a cell those rows' cells in the list's column, and a column that column.
 func excluirBoq(p string, req excluirReq, items []excluirItem) (bool, []string, error) {
-	g, err := readGrid(p, "")
+	g, err := readGrid(p, "", sheetSpec{Pick: req.FileSheets[p]})
 	if err != nil {
 		return false, nil, err
 	}

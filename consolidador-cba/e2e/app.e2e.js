@@ -435,6 +435,10 @@ async function main() {
     await page.waitForFunction(() => !window.cbaModel.busy && window.cbaModel.result.rows.some((r) => r.c.get("SAP Material Number") === "OUTRA-ABA"));
     check("regra automática", (await page.textContent("#abas-rules")).includes("acha aba em 1 de 5 arquivos") && (await page.textContent(mrow)).includes("pela regra 1") &&
       (await maxcamMats()) === "OUTRA-ABA", await page.textContent("#abas-rules"));
+    await page.click('#abas-rules [data-rule-miss="0"]');
+    check("ver os arquivos sem a aba da regra", (await page.textContent("#abas-miss-text")).includes("4 arquivos em que a regra 1") &&
+      (await page.$$("#abas-files [data-mark]")).length === 4 && !(await page.textContent("#abas-files")).includes("Maxcam"), await page.textContent("#abas-miss"));
+    await page.click("#abas-miss-off");
     check("sugestões pelas abas dos arquivos", (await page.textContent("#abas-suggest")).includes("Começa com “BoQ_Grouped”"), await page.textContent("#abas-suggest"));
     await page.screenshot({ path: path.join(tmp, "abas.png") });
     await page.click('#abas-rules [data-rule-del="0"]');

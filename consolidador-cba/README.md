@@ -241,7 +241,7 @@ avisos), para quando o arquivo tem mais de uma aba e o app não lê a que você 
 - **Regras automáticas**, para não escolher arquivo por arquivo: o nome da aba **começa com**, **se chama**,
   **contém** ou **termina com** um texto; a aba **tem a coluna** (por exemplo "SAP POS Number"); a aba **protegida**; a
   **primeira** ou a **última**. Valem na ordem (as setas mudam): a primeira que acha uma aba no arquivo decide. Cada
-  regra diz em quantos arquivos acha aba. **Sugestões** prontas vêm das abas que os arquivos têm (por exemplo
+  regra diz em quantos arquivos acha aba, e **Ver os N sem** lista os arquivos em que ela não acha (com **Copiar a lista**). **Sugestões** prontas vêm das abas que os arquivos têm (por exemplo
   "Começa com BoQ_Grouped", que serve mesmo com a data no nome).
 - Sem escolha nem regra que sirva, vale o padrão do app. Se a aba escolhida some do arquivo, o app avisa e lê pelo
   automático. A escolha vale também para Excluir e para as colunas adicionadas. SAP e listas BoQ têm cada um as suas.

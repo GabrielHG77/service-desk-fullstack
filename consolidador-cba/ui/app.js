@@ -1971,25 +1971,26 @@ function ruleText(r) {
   return k ? (k[2] ? `${k[1]} “${r.text}”` : k[1]) : r.kind;
 }
 // A regra serve em quantos arquivos (pelos nomes das abas; "coluna" e "protegida" só o programa sabe).
-function ruleHits(r, files) {
+// A regra acha aba entre estes nomes? null quando só o programa sabe (coluna, protegida).
+function ruleMatches(r, names) {
   const t = fold(String(r.text || "").trim());
-  const ok = (names) => {
-    switch (r.kind) {
-      case "nome": return names.some((n) => fold(n.trim()) === t);
-      case "contem": return names.some((n) => fold(n).includes(t));
-      case "comeca": return names.some((n) => fold(n.trim()).startsWith(t));
-      case "termina": return names.some((n) => fold(n.trim()).endsWith(t));
-      case "primeira": case "ultima": return names.length > 0;
-      default: return null;
-    }
-  };
+  switch (r.kind) {
+    case "nome": return names.some((n) => fold(n.trim()) === t);
+    case "contem": return names.some((n) => fold(n).includes(t));
+    case "comeca": return names.some((n) => fold(n.trim()).startsWith(t));
+    case "termina": return names.some((n) => fold(n.trim()).endsWith(t));
+    case "primeira": case "ultima": return names.length > 0;
+    default: return null;
+  }
+}
+function ruleHits(r, files) {
   const known = files.filter((f) => f.sheets && f.sheets.length);
-  const hits = known.map((f) => ok(f.sheets));
+  const hits = known.map((f) => ruleMatches(r, f.sheets));
   return hits.includes(null) ? null : [hits.filter(Boolean).length, known.length];
 }
 function SheetsView(model) {
   const back = $("abas"), list = $("abas-files"), q = $("abas-q"), kindSel = $("abas-rule-kind"), textIn = $("abas-rule-text");
-  let marked = new Set(), lastFocus = null;
+  let marked = new Set(), lastFocus = null, missRule = null; // missRule: só os arquivos em que essa regra não acha aba
   const files = () => model.files.filter((f) => !f.temp);
   kindSel.innerHTML = RULE_KINDS.map(([k, label]) => `<option value="${k}">${label}</option>`).join("");
   const why = (f) => {
@@ -2012,6 +2013,7 @@ function SheetsView(model) {
       const h = ruleHits(r, all);
       return `<li><span class="num">${i + 1}</span><span class="txt">${esc(ruleText(r))}</span>` +
         `<span class="hits">${h ? `acha aba em ${fmtInt(h[0])} de ${fmtInt(h[1])} arquivos` : ""}</span>` +
+        (h && h[0] < h[1] ? `<button class="link" type="button" data-rule-miss="${i}">Ver os ${fmtInt(h[1] - h[0])} sem</button>` : "") +
         `<button class="move" type="button" data-rule-move="-1" data-at="${i}" aria-label="Subir a regra"${i === 0 ? " disabled" : ""}><svg viewBox="0 0 20 20" aria-hidden="true">${ICON.up}</svg></button>` +
         `<button class="move" type="button" data-rule-move="1" data-at="${i}" aria-label="Descer a regra"${i === rules.length - 1 ? " disabled" : ""}><svg viewBox="0 0 20 20" aria-hidden="true">${ICON.down}</svg></button>` +
         `<button class="link" type="button" data-rule-del="${i}">Tirar</button></li>`;
@@ -2033,7 +2035,12 @@ function SheetsView(model) {
     $("abas-suggest-row").hidden = !$("abas-suggest").innerHTML;
     // arquivos
     const query = fold(q.value.trim());
-    const shown = all.filter((f) => !query || fold(f.rel).includes(query) || fold(f.sheetRead || "").includes(query));
+    if (missRule != null && !rules[missRule]) missRule = null;
+    const miss = missRule != null ? rules[missRule] : null;
+    const shown = all.filter((f) => (!query || fold(f.rel).includes(query) || fold(f.sheetRead || "").includes(query)) &&
+      (!miss || ((f.sheets || []).length > 0 && ruleMatches(miss, f.sheets) === false)));
+    $("abas-miss").hidden = !miss;
+    if (miss) $("abas-miss-text").textContent = `${plural(shown.length, "arquivo em que", "arquivos em que")} a regra ${missRule + 1} (${ruleText(miss)}) não acha aba:`;
     marked = new Set([...marked].filter((rel) => all.some((f) => f.rel === rel)));
     list.innerHTML = shown.length ? shown.map((f) => {
       const pick = picks[f.rel] || "", w = why(f), names = f.sheets || [];
@@ -2062,6 +2069,7 @@ function SheetsView(model) {
       lastFocus = document.activeElement;
       back.hidden = false;
       marked = new Set();
+      missRule = null;
       q.value = model.abas.query || "";
       draw();
       (model.abas.query ? list.querySelector("select") : q)?.focus();
@@ -2080,6 +2088,8 @@ function SheetsView(model) {
   textIn.addEventListener("keydown", (ev) => { if (ev.key === "Enter") addRule({ kind: kindSel.value, text: textIn.value }); });
   $("abas-suggest").addEventListener("click", (ev) => { const b = ev.target.closest("[data-sug]"); if (b) addRule(JSON.parse(b.dataset.sug)); });
   $("abas-rules").addEventListener("click", (ev) => {
+    const mb = ev.target.closest("[data-rule-miss]");
+    if (mb) { missRule = +mb.dataset.ruleMiss; q.value = ""; draw(); return; }
     const rules = model.sheetRules().slice();
     const d = ev.target.closest("[data-rule-del]");
     if (d) { rules.splice(+d.dataset.ruleDel, 1); model.setSheetRules(rules); return; }
@@ -2102,6 +2112,12 @@ function SheetsView(model) {
   });
   $("abas-bulk-auto").addEventListener("click", () => { model.setSheetPick([...marked], ""); });
   $("abas-clear").addEventListener("click", () => model.setSheetPick(Object.keys(model.sheetPicks()), ""));
+  $("abas-miss-off").addEventListener("click", () => { missRule = null; draw(); });
+  $("abas-miss-copy").addEventListener("click", () => {
+    const names = shownRels();
+    const done = () => model.notify(`${plural(names.length, "nome copiado", "nomes copiados")}. Cole com Ctrl+V.`, "ok");
+    navigator.clipboard.writeText(names.join("\r\n")).then(done, () => model.notify("Não foi possível copiar.", "error"));
+  });
   back.addEventListener("click", (ev) => { if (ev.target === back) model.abas = null; });
 }
 

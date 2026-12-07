@@ -148,6 +148,14 @@ class NativeBridge {
     return res.status === 204 ? null : res.json();
   }
   config() { return this.json("GET", "/api/config"); }
+  // Adicionar coluna: as primeiras linhas de uma aba de um arquivo (para clicar na célula) e os valores de uma coluna
+  // adicionada num arquivo ([Sales Doc., Item, valor] de cada linha abaixo da célula).
+  cells(id, kind, sheet, main) {
+    return this.json("GET", `/api/celulas?id=${encodeURIComponent(id)}&kind=${kind}&sheet=${encodeURIComponent(sheet || "")}&main=${encodeURIComponent(main || "")}`);
+  }
+  column(id, kind, def, main) {
+    return this.json("GET", `/api/coluna?id=${encodeURIComponent(id)}&kind=${kind}&sheet=${encodeURIComponent(def.sheet)}&col=${def.col}&row=${def.row}&main=${encodeURIComponent(main || "")}`);
+  }
   saveConfig(c) { return this.json("PUT", "/api/config", c); }
   async pickFolder(kind) { const r = await this.json("POST", "/api/pick-folder?kind=" + kind); return r.cancelled ? null : r.path; }
   scan(path, kind) { return this.json("GET", `/api/scan?kind=${kind}&path=${encodeURIComponent(path)}`); }
@@ -237,6 +245,8 @@ class AppModel {
     // o tema já vem na página (data-theme), para não piscar claro antes de ler os ajustes
     this.settings = { ...CBA.defaultSettings(), theme: themeOf(document.documentElement.dataset.theme) };
     this.settingsOpen = false;
+    this.addCol = null;          // Adicionar coluna aberta
+    this.colCache = new Map();   // os valores de cada coluna adicionada, por arquivo
     this.toast = null;
     this.planilha = null;      // { path, exists, rows, keys: Map "doc|item" -> arquivo, error }
     this.show = "all";         // all | new | saved: filtro da tabela
@@ -247,7 +257,7 @@ class AppModel {
     this.update = null;        // a atualização do app: { current, latest, ready, busy, previous, error }
     this.pdfs = {};            // Exportar PDF do Painel e do Conferir: cada view registra como faz o seu
     observable(this, ["phase", "mode", "kind", "available", "folder", "failure", "files", "busy", "progress", "result", "updatedAt",
-      "selection", "search", "sort", "settings", "settingsOpen", "toast", "planilha", "show", "colFilters", "confirm", "conference", "painel", "update"]);
+      "selection", "search", "sort", "settings", "settingsOpen", "addCol", "toast", "planilha", "show", "colFilters", "confirm", "conference", "painel", "update"]);
   }
 
   // Como .task {}: roda uma vez quando a tela aparece.
@@ -263,6 +273,9 @@ class AppModel {
         hidden: CBA.cleanColumns(c.hidden),
         boqColumns: CBA.cleanColumns(c.boqColumns),
         boqHidden: CBA.cleanColumns(c.boqHidden),
+        // As colunas adicionadas pela célula (Adicionar coluna), de cada aba.
+        added: Array.isArray(c.added) ? c.added : [],
+        boqAdded: Array.isArray(c.boqAdded) ? c.boqAdded : [],
         repeated: c.repeated === "all" ? "all" : "first",
         backup: c.backup !== false,
         theme: themeOf(c.theme),
@@ -444,6 +457,10 @@ class AppModel {
       await Promise.all(Array.from({ length: Math.min(READERS, waiting.length) }, reader));
       if (run !== this.run) return;
     }
+    if (this.mode === "folder" && this.addedCols(kind).length) {
+      await this.applyAdded(kind, todo, done, keyOf, s.sheet, run);
+      if (run !== this.run) return;
+    }
     const parts = done.filter((d) => d.part).map((d) => d.part);
     const msgs = done.flatMap((d) => d.msgs);
 
@@ -476,12 +493,71 @@ class AppModel {
     this.updatedAt = new Date();
   }
 
+  // ---------- Adicionar coluna ----------
+
+  addedKey(kind = this.kind) { return kind === "boq" ? "boqAdded" : "added"; }
+  addedCols(kind = this.kind) { return this.settings[this.addedKey(kind)] || []; }
+  openAddCol() {
+    if (this.mode !== "folder" || !this.files.some((f) => !f.temp)) {
+      this.notify(`Abra a pasta ${this.kind === "boq" ? "das listas BoQ" : "dos arquivos do SAP"} para escolher a célula num dos arquivos.`, "info");
+      return;
+    }
+    this.settingsOpen = false;
+    this.addCol = { at: Date.now() };
+  }
+  // Guarda a coluna (nome, aba, coluna e linha da primeira célula); devolve o problema, se houver.
+  saveAddedCol(def) {
+    const name = String(def.name || "").replace(/\s+/g, " ").trim();
+    if (!name) return "Dê um nome para a coluna.";
+    const taken = [...CBA.BASE_COLS, ...(this.available[this.kind] || []), ...this.addedCols().map((d) => d.name)];
+    if (taken.some((c) => CBA.canon(c) === CBA.canon(name))) return `Já existe uma coluna "${name}" nesta aba: escolha outro nome.`;
+    this.updateSettings({ [this.addedKey()]: [...this.addedCols(), { name, sheet: def.sheet, col: def.col, row: def.row }] });
+    this.addCol = null;
+    this.notify(`Coluna "${name}" adicionada: de ${colLetter(def.col)}${def.row + 1} até o fim da coluna, na aba "${def.sheet}" de cada arquivo.`, "ok");
+    return "";
+  }
+  removeAddedCol(kind, i) {
+    const list = this.addedCols(kind).slice();
+    list.splice(i, 1);
+    this.updateSettings({ [this.addedKey(kind)]: list });
+  }
+  // Os valores das colunas adicionadas, arquivo por arquivo: cada um vai para o item da mesma linha (Sales Doc. e Item
+  // no SAP, SAP POS Number nas listas); o primeiro valor de um item vale.
+  async applyAdded(kind, todo, done, keyOf, sheet, run) {
+    const defs = this.addedCols(kind);
+    this.progress = "Lendo as colunas adicionadas…";
+    const jobs = [];
+    todo.forEach((f, i) => { if (done[i] && done[i].part) for (const def of defs) jobs.push([f, done[i], def]); });
+    const results = await Promise.all(jobs.map(async ([f, d, def]) => {
+      const ck = keyOf(f) + "\u0000" + [def.sheet, def.col, def.row, sheet].join("\u0000");
+      let r = this.colCache.get(ck);
+      if (!r) {
+        try { r = await this.native.column(f.id, kind, def, sheet); if (!r.problem) this.colCache.set(ck, r); }
+        catch (err) { r = { problem: err.message }; }
+      }
+      return [f, d, def, r];
+    }));
+    if (run !== this.run) return;
+    const keyOfRow = (doc, item) => (kind === "boq" ? CBA.keyPart(item) : CBA.keyPart(doc) + "|" + CBA.keyPart(item));
+    for (const [f, d, def, r] of results) {
+      if (!d.part.chars.includes(def.name)) d.part.chars.push(def.name);
+      if (r.problem) { d.msgs.push({ level: "warn", file: f.rel, text: `Coluna adicionada "${def.name}": ${r.problem}` }); continue; }
+      if (!r.found) { d.msgs.push({ level: "info", file: f.rel, text: `Sem a aba "${def.sheet}": a coluna adicionada "${def.name}" ficou em branco.` }); continue; }
+      const vals = new Map();
+      for (const [doc, item, v] of r.entries) { const k = keyOfRow(doc, item); if (!vals.has(k)) vals.set(k, v); }
+      for (const row of d.part.rows) {
+        const k = keyOfRow(row["Sales Doc."], row.Item);
+        if (vals.has(k) && !hasValue(row.c.get(def.name))) row.c.set(def.name, vals.get(k));
+      }
+    }
+  }
+
   updateSettings(patch) {
     this.settings = { ...this.settings, ...patch };
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.native.saveConfig(this.settings).catch((err) => this.notify(err.message, "error")), 300);
     // Só o que muda a tabela aberta a refaz: a lista do outro processo, o tema e a cópia .bak não.
-    const other = this.kind === "boq" ? ["columns", "hidden", "sheet", "repeated"] : ["boqColumns", "boqHidden"];
+    const other = this.kind === "boq" ? ["columns", "hidden", "added", "sheet", "repeated"] : ["boqColumns", "boqHidden", "boqAdded"];
     if (this.phase !== "ready" || Object.keys(patch).every((k) => k === "backup" || k === "theme" || k === "kind" || k === "autoUpdate" || k === "visuals" || k === "boqVisuals" || other.includes(k))) return;
     // A chave ou o campo mudam na hora; a tabela é refeita logo depois, para a tela poder mostrar a mudança antes
     // (com os arquivos do SAP, refazer leva um ou dois segundos, e com as características fora da lista, mais).
@@ -567,6 +643,7 @@ class AppModel {
   canExclude(col) {
     if (["Sales Doc.", "Item", "Arquivo Origem"].includes(col)) return "Esta coluna diz de qual item é a linha: exclua a linha inteira.";
     if (this.kind === "boq" && col === "Created On") return "Na lista BoQ este valor vem do alto da aba (Order Date), não de uma coluna.";
+    if (this.addedCols().some((d) => d.name === col)) return "Coluna adicionada pela célula: para tirar, use Ajustes > Colunas adicionadas.";
     return "";
   }
   itemLabel(r) {
@@ -1728,7 +1805,7 @@ function SettingsSheet(model) {
 }
 
 // Ajustes > Colunas de cada processo: todas as colunas que os arquivos da aba trazem (no SAP as colunas da aba Data e
-// cada característica; nas listas BoQ cada coluna da linha 5, com o nome da lista), todas marcadas de começo. Desmarcar
+// cada característica; nas listas BoQ cada coluna da linha com SAP POS Number, com o nome da lista), todas marcadas de começo. Desmarcar
 // tira a coluna do consolidado; as setas mudam a ordem. O SAP e as listas BoQ têm cada um a sua lista.
 function ColumnPicker(model) {
   const list = $("col-list"), search = $("col-search");
@@ -1772,10 +1849,27 @@ function ColumnPicker(model) {
     $("col-unmark").textContent = q ? "Desmarcar as que aparecem" : "Desmarcar todas";
     $("col-mark").hidden = $("col-unmark").hidden = !cols.length;
     $("col-footer").textContent = kind === "boq"
-      ? "Todas as colunas da linha 5 das listas BoQ, com o nome que têm na lista, mais Sales Doc. (SU Order No), Item (SAP POS Number), Created On (Order Date) e Arquivo Origem. Desmarque as que não vão para o consolidado; as setas mudam a ordem."
+      ? "Todas as colunas das listas BoQ (a linha com SAP POS Number), com o nome que têm na lista, mais Sales Doc. (SU Order No), Item (SAP POS Number), Created On (Order Date) e Arquivo Origem. Desmarque as que não vão para o consolidado; as setas mudam a ordem."
       : "Todas as colunas da aba Data dos arquivos do SAP e cada característica que eles trazem. Desmarque as que não vão para o consolidado; as setas mudam a ordem.";
   }
-  model.observe(["settings", "available", "settingsOpen"], () => { if (model.settingsOpen) draw(); });
+  // As colunas adicionadas pela célula, da aba escolhida: tirar uma e adicionar outra.
+  function drawAdded() {
+    const defs = model.addedCols(kind);
+    $("added-list").innerHTML = defs.length
+      ? defs.map((d, i) => `<li><span class="name" title="${esc(d.name)}">${esc(d.name)}</span>` +
+        `<span class="hint">aba ${esc(d.sheet)} · ${colLetter(d.col)}${d.row + 1} para baixo</span>` +
+        `<button class="link" type="button" data-remove-added="${i}" aria-label="Tirar a coluna ${esc(d.name)}">Tirar</button></li>`).join("")
+      : `<li class="note">Nenhuma.</li>`;
+    const here = kind === model.kind;
+    $("added-new").disabled = !here;
+    $("added-new").title = here ? "" : `Abra a aba ${kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"} para escolher a célula num arquivo dela.`;
+  }
+  model.observe(["settings", "available", "settingsOpen"], () => { if (model.settingsOpen) { draw(); drawAdded(); } });
+  $("added-list").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-remove-added]");
+    if (b) model.removeAddedCol(kind, +b.dataset.removeAdded);
+  });
+  $("added-new").addEventListener("click", () => model.openAddCol());
   list.addEventListener("change", (ev) => {
     const box = ev.target.closest("[data-col]");
     if (!box) return;
@@ -1792,7 +1886,7 @@ function ColumnPicker(model) {
   });
   $("cols-kind").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-cols-kind]");
-    if (b) { kind = b.dataset.colsKind; query = ""; search.value = ""; list.scrollTop = 0; draw(); }
+    if (b) { kind = b.dataset.colsKind; query = ""; search.value = ""; list.scrollTop = 0; draw(); drawAdded(); }
   });
   let typingSearch;
   search.addEventListener("input", () => { clearTimeout(typingSearch); typingSearch = setTimeout(() => { query = search.value; draw(); }, 120); });
@@ -1806,7 +1900,131 @@ function ColumnPicker(model) {
     const d = CBA.defaultSettings();
     model.updateSettings({ [keys()[0]]: d[keys()[0]], [keys()[1]]: [] });
   });
-  return { open(k) { kind = k; query = ""; search.value = ""; list.scrollTop = 0; draw(); } };
+  return { open(k) { kind = k; query = ""; search.value = ""; list.scrollTop = 0; draw(); drawAdded(); } };
+}
+
+// A letra da coluna do Excel (0 = A, 26 = AA).
+function colLetter(n) {
+  let s = "";
+  for (n += 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+}
+
+// Adicionar coluna: escolhe um arquivo da pasta e uma aba dele, mostra a aba como no Excel e a pessoa clica na
+// primeira célula. Com algo escrito nela, pergunta se quer mudar o nome (senão fica o da célula); vazia, pede um nome.
+// Os dados são tudo o que está abaixo da célula, e a coluna vale para todos os arquivos da aba (a mesma aba e célula).
+function AddColumnView(model) {
+  const back = $("addcol"), fileSel = $("addcol-file"), sheetSel = $("addcol-sheet"), grid = $("addcol-grid"), nameIn = $("addcol-name");
+  const MAX_COLS = 80;
+  let data = null, sel = null, rename = false, token = 0, lastFocus = null;
+  const files = () => model.files.filter((f) => !f.temp && f.status !== "error");
+  const textOf = (v) => (v == null ? "" : typeof v === "number" ? CBA.fmtNum(v, model.settings.decimal) : String(v));
+  async function load(fileRel, sheet) {
+    const f = files().find((x) => x.rel === fileRel);
+    if (!f) return;
+    const my = ++token;
+    data = null; sel = null;
+    grid.innerHTML = `<p class="note">Lendo ${esc(f.name)}…</p>`;
+    step();
+    let r;
+    try { r = await model.native.cells(f.id, model.kind, sheet, model.settings.sheet); }
+    catch (err) { r = { problem: err.message }; }
+    if (my !== token) return;
+    if (r.problem) { grid.innerHTML = `<p class="note">${esc(r.problem)}</p>`; sheetSel.innerHTML = ""; return; }
+    data = { ...r, file: f };
+    sheetSel.innerHTML = r.sheets.map((n) => `<option value="${esc(n)}"${n === r.sheet ? " selected" : ""}>${esc(n)}</option>`).join("");
+    drawGrid();
+  }
+  function drawGrid() {
+    const rows = data.rows;
+    const width = Math.min(MAX_COLS, Math.max(1, ...rows.map((r) => r.length)));
+    let h = `<table class="cells"><thead><tr><th class="corner"></th>`;
+    for (let c = 0; c < width; c++) h += `<th>${colLetter(c)}</th>`;
+    h += `</tr></thead><tbody>`;
+    rows.forEach((row, r) => {
+      h += `<tr><th>${r + 1}</th>`;
+      for (let c = 0; c < width; c++) {
+        const t = textOf(row[c]);
+        h += `<td data-r="${r}" data-c="${c}" title="${esc(colLetter(c) + (r + 1) + (t ? ": " + t : ""))}">${esc(t)}</td>`;
+      }
+      h += `</tr>`;
+    });
+    h += `</tbody></table>`;
+    if (!rows.length) h = `<p class="note">A aba "${esc(data.sheet)}" está vazia.</p>`;
+    grid.innerHTML = h;
+    $("addcol-count").textContent = rows.length ? `Mostrando as primeiras ${fmtInt(rows.length)} linhas da aba "${data.sheet}".` : "";
+  }
+  function mark() {
+    for (const td of grid.querySelectorAll("td[data-c]")) {
+      const r = +td.dataset.r, c = +td.dataset.c;
+      td.classList.toggle("pick", !!sel && r === sel.r && c === sel.c);
+      td.classList.toggle("below", !!sel && c === sel.c && r > sel.r);
+    }
+  }
+  // O que perguntar depois do clique: com algo na célula, se quer mudar o nome; vazia, o nome.
+  function step() {
+    const box = $("addcol-step");
+    box.hidden = !sel;
+    $("addcol-err").textContent = "";
+    if (!sel) { $("addcol-ok").disabled = true; return; }
+    const v = textOf((data.rows[sel.r] || [])[sel.c]).trim(), addr = colLetter(sel.c) + (sel.r + 1);
+    const below = data.rows.slice(sel.r + 1).filter((r) => textOf(r[sel.c]).trim()).length;
+    $("addcol-q").textContent = v ? `A célula ${addr} tem “${v}”. Quer mudar o nome?` : `A célula ${addr} está vazia. Dê um nome para a coluna:`;
+    $("addcol-rename").hidden = !v;
+    for (const b of document.querySelectorAll("#addcol-rename [data-rename]")) b.setAttribute("aria-checked", String((b.dataset.rename === "1") === rename));
+    $("addcol-rename-keep").textContent = v ? `Não, manter “${v.length > 40 ? v.slice(0, 40) + "…" : v}”` : "";
+    const ask = !v || rename;
+    nameIn.hidden = !ask;
+    if (ask && !nameIn.value) nameIn.value = v;
+    $("addcol-data").textContent = `Dados: de ${colLetter(sel.c)}${sel.r + 2} até o fim da coluna, na aba "${data.sheet}" de cada arquivo da aba ` +
+      `${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}. Cada valor vai para o item da mesma linha. Neste arquivo, ${plural(below, "valor", "valores")} nas linhas mostradas.`;
+    $("addcol-ok").disabled = ask && !nameIn.value.trim();
+  }
+  const nameNow = () => {
+    const v = textOf((data.rows[sel.r] || [])[sel.c]).trim();
+    return !v || rename ? nameIn.value.trim() : v;
+  };
+  model.observe(["addCol"], () => {
+    const open = !!model.addCol;
+    if (open && back.hidden) {
+      lastFocus = document.activeElement;
+      back.hidden = false;
+      const list = files();
+      const first = (model.selection && model.selection[0]) || model.anchor || (list[0] && list[0].rel);
+      fileSel.innerHTML = list.map((f) => `<option value="${esc(f.rel)}"${f.rel === first ? " selected" : ""}>${esc(f.rel)}</option>`).join("");
+      $("addcol-title").textContent = `Adicionar coluna · ${model.kind === "boq" ? "Listas BoQ" : "Arquivos do SAP"}`;
+      sel = null; rename = false; nameIn.value = "";
+      load(fileSel.value, "");
+      fileSel.focus();
+    }
+    if (!open && !back.hidden) { back.hidden = true; token++; if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); }
+  });
+  fileSel.addEventListener("change", () => load(fileSel.value, sheetSel.value));
+  sheetSel.addEventListener("change", () => load(fileSel.value, sheetSel.value));
+  grid.addEventListener("click", (ev) => {
+    const td = ev.target.closest("td[data-c]");
+    if (!td || !data) return;
+    sel = { r: +td.dataset.r, c: +td.dataset.c };
+    rename = false; nameIn.value = "";
+    mark();
+    step();
+  });
+  $("addcol-rename").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-rename]");
+    if (!b) return;
+    rename = b.dataset.rename === "1";
+    step();
+    if (rename) { nameIn.focus(); nameIn.select(); }
+  });
+  nameIn.addEventListener("input", () => { $("addcol-ok").disabled = !nameIn.value.trim(); $("addcol-err").textContent = ""; });
+  const ok = () => {
+    if (!sel || !data || $("addcol-ok").disabled) return;
+    const err = model.saveAddedCol({ name: nameNow(), sheet: data.sheet, col: sel.c, row: sel.r });
+    $("addcol-err").textContent = err;
+  };
+  $("addcol-ok").addEventListener("click", ok);
+  nameIn.addEventListener("keydown", (ev) => { if (ev.key === "Enter") ok(); });
+  back.addEventListener("click", (ev) => { if (ev.target === back) model.addCol = null; });
 }
 
 // Em cima da tabela: Todas / Novas / Já gravadas, para conferir antes de gravar, e Regravar o arquivo aberto.
@@ -2383,6 +2601,7 @@ function mount(model) {
   ConfirmAlert(model);
   ConferenciaView(model);
   PainelView(model);
+  AddColumnView(model);
   UpdateBar(model);
   Toast(model);
 
@@ -2410,6 +2629,8 @@ function mount(model) {
     "conferir-pdf": () => model.exportPdf("conferir"),
     copy: () => model.copyTable(),
     settings: () => { model.settingsOpen = true; },
+    "add-column": () => model.openAddCol(),
+    "close-addcol": () => { model.addCol = null; },
     "close-settings": () => { model.settingsOpen = false; },
     "reset-settings": () => model.resetSettings(),
     "open-saved": () => model.openSaved("open"),
@@ -2427,6 +2648,7 @@ function mount(model) {
     else if (ev.ctrlKey && k === "e") { ev.preventDefault(); if (model.result && model.result.rows.length) model.exportFile("xlsx"); }
     else if (ev.ctrlKey && k === "s") { ev.preventDefault(); if (!$("primary").disabled && $("primary").dataset.action === "gravar") model.gravar(); }
     else if (ev.key === "Escape" && model.confirm) model.confirm = null;
+    else if (ev.key === "Escape" && model.addCol) model.addCol = null;
     else if (ev.key === "Escape" && model.conference) { if (!boards.conf.closePane()) model.conference = null; }
     else if (ev.key === "Escape" && model.painel) { if (!boards.painel.closePane()) model.painel = null; }
     else if (ev.ctrlKey && k === ",") { ev.preventDefault(); model.settingsOpen = true; }

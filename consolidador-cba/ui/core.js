@@ -463,8 +463,6 @@ function fromCharacteristics(rows, keys, dec) {
 
 const BOQ_SHEET = "BoQ";
 const BOQ_BASE = { item: "SAP POS Number" };
-// A linha com os nomes das colunas nas listas BoQ.
-const BOQ_HEAD_ROW = 5;
 // Nas posições repetidas (um SAP POS Number em várias linhas), estas colunas somam; as outras ficam com o valor da
 // primeira linha que tem.
 const BOQ_SUMMED = ["qty of modules", "module length (ml)"];
@@ -478,15 +476,10 @@ function processBoq(grid, fileName, opt) {
   const msgs = [];
   const rows = grid.rows || [];
   const sheet = grid.sheet || BOQ_SHEET;
-  // Os nomes das colunas estão na linha 5. Se a lista tiver as linhas de cima diferentes, a primeira linha com
-  // "SAP POS Number" (e a janela diz qual foi).
+  // Os nomes das colunas: a primeira linha (das 40 de cima) que tem "SAP POS Number".
   const hasItem = (r) => (r || []).some((v) => boqName(v) === boqName(BOQ_BASE.item));
-  let headAt = BOQ_HEAD_ROW - 1;
-  if (!hasItem(rows[headAt])) {
-    headAt = rows.findIndex((r, i) => i < 40 && hasItem(r));
-    if (headAt < 0) throw userErr(`A linha ${BOQ_HEAD_ROW} da aba ${sheet} não tem os nomes das colunas (falta "${BOQ_BASE.item}"). Não parece uma lista BoQ.`);
-    msgs.push({ level: "info", text: `Os nomes das colunas estão na linha ${headAt + 1}, não na ${BOQ_HEAD_ROW}.` });
-  }
+  const headAt = rows.findIndex((r, i) => i < 40 && hasItem(r));
+  if (headAt < 0) throw userErr(`A aba ${sheet} não tem a coluna "${BOQ_BASE.item}" nas primeiras linhas. Não parece uma lista BoQ.`);
   const head = rows[headAt].map(boqName);
   const cItem = head.indexOf(boqName(BOQ_BASE.item));
   // O valor de um rótulo do alto da aba: a célula à direita dele.
@@ -725,7 +718,7 @@ function sampleBytes(XLSX, aoa) {
 }
 
 const api = {
-  DEFAULT_COLUMNS, BASE_COLS, BOQ_KEYS, KEY_COLS, NUM_COLS, SAMPLE_FILES, SAMPLE_BOQ, BOQ_SHEET, BOQ_HEAD_ROW, defaultSettings, columnsOf, baseOf, arrange, canon, cleanColumns,
+  DEFAULT_COLUMNS, BASE_COLS, BOQ_KEYS, KEY_COLS, NUM_COLS, SAMPLE_FILES, SAMPLE_BOQ, BOQ_SHEET, defaultSettings, columnsOf, baseOf, arrange, canon, cleanColumns,
   fmtNum, parseNum, toSerial, serialToText, readWorkbook, readError, tableFromAoa, decodeTable, processSheet, processBoq,
   combine, keyPart, rowKey, boqList, boqRev, cellValue, displayValue, exportTable, delimited, sampleBytes
 };

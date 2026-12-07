@@ -45,8 +45,11 @@ type Config struct {
 	Hidden     []string `json:"hidden"`
 	BoqColumns []string `json:"boqColumns"`
 	BoqHidden  []string `json:"boqHidden"`
-	Repeated   string   `json:"repeated"`
-	Planilha   string   `json:"planilha"` // the consolidated spreadsheet of the SAP files
+	// The columns added by picking their first cell in a sheet (addcol.go), of each tab.
+	Added    []AddedCol `json:"added,omitempty"`
+	BoqAdded []AddedCol `json:"boqAdded,omitempty"`
+	Repeated string     `json:"repeated"`
+	Planilha string     `json:"planilha"` // the consolidated spreadsheet of the SAP files
 	// The BoQ lists' own spreadsheet: never the same file as the SAP one.
 	BoqPlanilha string `json:"boqPlanilha"`
 	Backup      *bool  `json:"backup"`     // copy the spreadsheet to .bak.xlsx before writing; nil = yes
@@ -132,7 +135,7 @@ type desktop interface {
 
 var errCancelled = errors.New("cancelled")
 
-const version = "1.15.0"
+const version = "1.16.0"
 
 // command is what the arguments ask for instead of opening the window: "instalar", "desinstalar" or "".
 func command(args []string) string {
@@ -446,6 +449,52 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "no-store")
 		t.encode(w)
+	})
+	// Adicionar coluna (addcol.go): the first rows of a sheet of a file, to pick the cell, and the values of an added
+	// column in a file.
+	mux.HandleFunc("GET /api/celulas", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		p, ok := a.files[r.URL.Query().Get("id")]
+		a.mu.Unlock()
+		if !ok {
+			writeError(w, http.StatusNotFound, "Arquivo fora da última leitura da pasta.")
+			return
+		}
+		q := r.URL.Query()
+		out, err := sheetPreview(p, kindOf(r), q.Get("sheet"), q.Get("main"))
+		var problem fileProblem
+		if errors.As(err, &problem) {
+			writeJSON(w, http.StatusOK, map[string]string{"problem": string(problem)})
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusConflict, readFailure(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("GET /api/coluna", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		p, ok := a.files[r.URL.Query().Get("id")]
+		a.mu.Unlock()
+		if !ok {
+			writeError(w, http.StatusNotFound, "Arquivo fora da última leitura da pasta.")
+			return
+		}
+		q := r.URL.Query()
+		col, _ := strconv.Atoi(q.Get("col"))
+		row, _ := strconv.Atoi(q.Get("row"))
+		entries, found, err := columnValues(p, kindOf(r), q.Get("main"), AddedCol{Sheet: q.Get("sheet"), Col: col, Row: row})
+		var problem fileProblem
+		if errors.As(err, &problem) {
+			writeJSON(w, http.StatusOK, map[string]string{"problem": string(problem)})
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusConflict, readFailure(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"found": found, "entries": entries})
 	})
 	// A whole sheet, for the BoQ lists (grid.go).
 	mux.HandleFunc("GET /api/grid", func(w http.ResponseWriter, r *http.Request) {

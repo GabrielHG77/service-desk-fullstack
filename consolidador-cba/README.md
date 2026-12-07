@@ -215,7 +215,7 @@ que está aberta.
 
 - Arquivos do SAP: as colunas da aba Data (Sales Doc., Item, Created On, Arquivo Origem, SOrg., Material, Order
   Quantity) e cada característica que os arquivos têm.
-- Listas BoQ: todas as colunas da linha 5 da lista, com o nome que têm na lista, mais Sales Doc. (SU Order No), Item
+- Listas BoQ: todas as colunas da lista (a linha com SAP POS Number), com o nome que têm na lista, mais Sales Doc. (SU Order No), Item
   (SAP POS Number), Created On (Order Date) e Arquivo Origem.
 - Desmarcar tira a coluna da tabela, da planilha e das cópias; as setas mudam a ordem. **Marcar todas** e **Desmarcar
   todas** valem para as que a busca mostra. Sales Doc. e Item ficam sempre (sem elas o app não sabe se o item já está
@@ -223,6 +223,28 @@ que está aberta.
 - **Voltar ao padrão** desfaz a ordem e as desmarcadas só da lista escolhida.
 - Para organizar a planilha, a ordem do app é a lista da aba aberta; as colunas desmarcadas que estiverem na planilha
   contam como diferença e saem ao organizar.
+
+### Adicionar coluna (pela célula)
+
+No menu **⋯ > Adicionar coluna…** (ou em **Ajustes > Colunas adicionadas**) você pega uma coluna de qualquer aba dos
+arquivos, mesmo que o app não leia essa coluna sozinho:
+
+1. Escolha o **arquivo** da pasta e a **aba** dele (quando o arquivo tem mais de uma). O app mostra a aba como no
+   Excel, com as letras das colunas e os números das linhas.
+2. Clique na **primeira célula** da coluna.
+   - Com algo escrito nela, o app pergunta **Quer mudar o nome?** Não: a coluna fica com o nome da célula. Sim: você
+     escreve outro.
+   - Vazia, você dá um nome para a coluna.
+3. **Os dados são tudo o que está abaixo da célula**, até o fim da coluna.
+
+- A coluna vale para **todos os arquivos da aba**: a mesma aba e a mesma célula em cada um, e fica guardada para as
+  próximas leituras. Um arquivo sem essa aba fica com a coluna em branco (Erros e avisos diz qual).
+- Cada valor vai para o **item da mesma linha**: o Sales Doc. e o Item da linha (SAP) ou o SAP POS Number da linha
+  (listas BoQ). Se a aba escolhida não tem essas colunas, vale o item da mesma linha na aba que o app lê. Um item em
+  várias linhas fica com o primeiro valor.
+- A coluna entra na tabela, na planilha e nas cópias como as outras, aparece na lista de colunas dos Ajustes (dá para
+  desmarcar e mudar a ordem) e pode ser escolhida nos gráficos. **Ajustes > Colunas adicionadas** mostra as de cada
+  aba, com **Tirar**. O SAP e as listas BoQ têm cada um as suas.
 
 ### SAP e listas BoQ separados
 
@@ -251,9 +273,8 @@ Os arquivos do SAP e as listas BoQ não têm nada em comum:
   2. senão, a **BoQ_Grouped** (com mais de uma, a mais nova pela data e hora no nome, `BoQ_Grouped_02072026 145339`);
   3. senão, a aba **BoQ**.
   As outras (BoQ_Checked, Sheet1…) não entram. Erros e avisos diz qual aba foi lida em cada arquivo.
-- Os nomes das colunas estão na **linha 5**. Se uma lista tiver as linhas de cima diferentes e a linha 5 não tiver
-  **SAP POS Number**, vale a primeira linha que tem, e Erros e avisos diz qual foi.
-- **Todas as colunas** da linha 5 entram, com o nome que têm na lista (System Type, Module Length (ML), Pitch (P)…),
+- Os nomes das colunas são a primeira linha que tem **SAP POS Number**.
+- **Todas as colunas** dessa linha entram, com o nome que têm na lista (System Type, Module Length (ML), Pitch (P)…),
   sem virar códigos do SAP e sem nenhuma coluna calculada. Um nome repetido ganha (2), (3); um nome igual a uma coluna
   que o app monta (Item, Sales Doc.…) ganha "(lista)".
 - Entram todas as linhas com SAP POS Number (transportadores, suportes, ferramentas). Um SAP POS Number em várias

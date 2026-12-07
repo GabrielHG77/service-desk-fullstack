@@ -94,7 +94,7 @@ const LIST_COLS = ["Layout Position Number", "SAP POS Number", "SAP Material Num
   "Between Frames (BF)", "Belt Type", "Function Angle", "Motor Power (Main Drive)", "Motor Voltage (Main Drive)", "Gear Ratio (Main Drive)",
   "Motor Power (Motor Type 2)", "Control Card Abbreviation", "Electrical Interfaces", "Sensor Supplier", "Pitch (P) of the Master Conveyor"];
 
-test("lista BoQ: os nomes das colunas na linha 5 e todas as colunas com o nome da lista, sem virar código do SAP", () => {
+test("lista BoQ: todas as colunas com o nome da lista, sem virar código do SAP", () => {
   const p = CBA.processBoq(boq({ date: "7/2/2026", su: "0004711" }, [conveyor(10, "AT-RM8310-E2", 2, 780), [], [null, null, "nota"], ["SUP", 20, 1111807, 12]]),
     "Obra_Sales_BoQ_List_R15_REV03.xlsm", s);
   const res = CBA.combine([p], s, "boq");
@@ -107,18 +107,13 @@ test("lista BoQ: os nomes das colunas na linha 5 e todas as colunas com o nome d
   assert.ok(!res.cols.some((c) => /^(AT|CC)_/.test(c) || c === "Length"), res.cols.join());
 });
 
-test("lista BoQ: a linha 5 vale mesmo com SAP POS Number escrito em cima; sem ela, a primeira linha com o nome", () => {
-  const grid = boq({ date: 46240 }, [conveyor(10, "X", 1, 780)]);
-  grid.rows[0] = ["Ver a coluna", "SAP POS Number", "abaixo"];
-  const p = CBA.processBoq(grid, "Obra_Sales_BoQ_List_R15_REV01.xlsm", s);
-  assert.deepStrictEqual(p.chars, LIST_COLS);
-  assert.strictEqual(p.rows.length, 1);
+test("lista BoQ: os nomes das colunas são a primeira linha com SAP POS Number, em qualquer linha", () => {
   const moved = boq({ date: 46240 }, [conveyor(10, "X", 1, 780)]);
   moved.rows.splice(4, 0, [], []); // os nomes descem para a linha 7
-  moved.rows[0] = [];
   const q = CBA.processBoq(moved, "Obra_Sales_BoQ_List_R15_REV01.xlsm", s);
   assert.deepStrictEqual(q.chars, LIST_COLS);
-  assert.ok(q.msgs.some((m) => m.text === "Os nomes das colunas estão na linha 7, não na 5."), JSON.stringify(q.msgs));
+  assert.deepStrictEqual(q.msgs.map((m) => m.level), ["info"], "só a nota do Sales Doc. em branco");
+  assert.strictEqual(q.rows.length, 1);
 });
 
 test("lista BoQ sem Order Date nem número do pedido: Created On da Updated, com aviso, e a chave pela lista", () => {
@@ -127,7 +122,7 @@ test("lista BoQ sem Order Date nem número do pedido: Created On da Updated, com
   assert.strictEqual(p.rows[0]["Sales Doc."], null);
   assert.deepStrictEqual(p.msgs.map((m) => m.level), ["warn", "info"]);
   assert.strictEqual(CBA.rowKey(p.rows[0]), "boq:261112_172018c.santos_sales_boq_list|10");
-  assert.throws(() => CBA.processBoq({ sheet: "BoQ", rows: [["outra coisa"]] }, "x.xlsm", s), /A linha 5 da aba BoQ não tem os nomes das colunas/);
+  assert.throws(() => CBA.processBoq({ sheet: "BoQ", rows: [["outra coisa"]] }, "x.xlsm", s), /não tem a coluna "SAP POS Number" nas primeiras linhas/);
 });
 
 test("duas revisões da mesma lista: vale a mais nova, e a mais velha só completa", () => {

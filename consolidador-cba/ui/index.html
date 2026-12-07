@@ -71,6 +71,8 @@
             <button type="button" role="menuitem" data-action="pdf">Exportar PDF…</button>
             <button type="button" role="menuitem" data-action="copy">Copiar tabela</button>
             <hr>
+            <button type="button" role="menuitem" data-action="add-column">Adicionar coluna…</button>
+            <hr>
             <button type="button" role="menuitem" data-action="choose">Escolher outra pasta…</button>
             <button type="button" role="menuitem" data-action="choose-planilha">Trocar a planilha…</button>
           </div>
@@ -291,6 +293,36 @@
   <aside class="viz-pane" id="painel-pane" aria-label="Visualizações" hidden></aside>
 </section>
 
+<!-- .sheet: Adicionar coluna -->
+<div class="sheet-backdrop" id="addcol" hidden>
+  <div class="sheet addcol-sheet" role="dialog" aria-modal="true" aria-labelledby="addcol-title">
+    <header class="sheet-bar">
+      <button class="btn small" type="button" data-action="close-addcol">Cancelar</button>
+      <h2 id="addcol-title">Adicionar coluna</h2>
+      <button class="btn small prominent" type="button" id="addcol-ok" disabled>Adicionar</button>
+    </header>
+    <div class="addcol-body">
+      <div class="addcol-pickers">
+        <label class="filter-field">Arquivo<select id="addcol-file"></select></label>
+        <label class="filter-field">Aba<select id="addcol-sheet"></select></label>
+      </div>
+      <p class="addcol-hint">Clique na primeira célula da coluna: ela é o nome da coluna, e tudo o que está abaixo dela são os dados.</p>
+      <div class="addcol-grid" id="addcol-grid"></div>
+      <p class="addcol-count" id="addcol-count"></p>
+      <div class="addcol-step" id="addcol-step" hidden>
+        <p class="addcol-q" id="addcol-q"></p>
+        <div class="segmented" role="radiogroup" aria-label="Mudar o nome" id="addcol-rename">
+          <button type="button" role="radio" data-rename="0" id="addcol-rename-keep">Não, manter o nome</button>
+          <button type="button" role="radio" data-rename="1">Sim, mudar o nome</button>
+        </div>
+        <input type="text" id="addcol-name" placeholder="Nome da coluna" autocomplete="off" spellcheck="false" aria-label="Nome da coluna" hidden>
+        <p class="addcol-data" id="addcol-data"></p>
+        <p class="addcol-err" id="addcol-err" role="alert"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- .sheet: Ajustes -->
 <div class="sheet-backdrop" id="settings" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -321,6 +353,12 @@
           </div>
         </div>
         <p class="footer" id="col-footer">Todas as colunas que os arquivos trazem. Desmarque as que não vão para o consolidado; as setas mudam a ordem.</p>
+        <h4>Colunas adicionadas</h4>
+        <div class="group added-group">
+          <ul class="col-list added-list" id="added-list" aria-label="Colunas adicionadas"></ul>
+          <div class="col-actions"><button class="link" type="button" id="added-new">Adicionar coluna…</button></div>
+        </div>
+        <p class="footer">Escolha a primeira célula de uma coluna num arquivo da pasta (e a aba dele): o nome é o da célula, ou o que você der, e os dados são tudo o que está abaixo dela. Vale para todos os arquivos da aba.</p>
       </section>
       <section class="form-section">
         <h4>Aparência</h4>

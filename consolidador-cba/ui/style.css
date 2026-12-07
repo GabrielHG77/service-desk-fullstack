@@ -650,3 +650,30 @@ li[aria-selected="true"] .spinner { border-color: rgba(127, 127, 127, .4); borde
 .col-actions { display: flex; gap: 14px; padding: 8px 12px 4px; }
 .col-text { margin: 10px 4px 0; font-size: 13px; }
 .col-text summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+
+/* Adicionar coluna: a aba de um arquivo como no Excel, para clicar na primeira célula */
+.addcol-sheet { width: 1040px; }
+.addcol-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; overflow: auto; }
+.addcol-pickers { display: flex; gap: 10px; flex-wrap: wrap; }
+.addcol-pickers .filter-field { flex: 1 1 240px; min-width: 0; }
+.addcol-hint, .addcol-count, .addcol-data { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.addcol-grid { max-height: 44vh; min-height: 120px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.addcol-grid .note { margin: 0; padding: 12px; font-size: 13px; color: var(--ink-2); }
+table.cells { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+table.cells th { position: sticky; top: 0; z-index: 1; background: var(--hover); color: var(--ink-2); font-weight: 600; padding: 3px 8px; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line); }
+table.cells tbody th { left: 0; top: auto; text-align: right; min-width: 36px; }
+table.cells th.corner { left: 0; z-index: 2; }
+table.cells td { max-width: 170px; min-width: 56px; height: 24px; padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); cursor: pointer; user-select: none; }
+table.cells td:hover { outline: 2px solid var(--focus); outline-offset: -2px; }
+table.cells td.below { background: var(--accent-soft); }
+table.cells td.pick { background: var(--accent); color: #171717; font-weight: 700; outline: 2px solid #171717; outline-offset: -2px; }
+.addcol-step { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.addcol-q { margin: 0; font-weight: 600; }
+#addcol-name { height: 34px; border: 1px solid var(--field); border-radius: 8px; padding: 0 10px; font-size: 13.5px; background: var(--card); color: var(--ink); max-width: 420px; }
+#addcol-name:focus { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); outline: none; }
+.addcol-err { margin: 0; font-size: 12.5px; color: var(--red, #c0392b); }
+.addcol-err:empty { display: none; }
+.added-list li .name { flex: 1; min-width: 0; }
+.added-list li .link { flex: none; }
+.addcol-sheet .sheet-bar > .btn:first-child { justify-self: start; }

@@ -462,6 +462,44 @@ async function main() {
     const after = await model(() => window.cbaModel.result.rows.length);
     check("as 2 linhas saíram de uma vez", after === before - 2, [before, after]);
 
+    // Adicionar coluna: escolhe o arquivo e a aba, clica na primeira célula; com algo escrito, pergunta se muda o nome.
+    await page.click("#more");
+    await page.click('#more-menu [data-action="add-column"]');
+    await page.waitForSelector("#addcol:not([hidden])");
+    await page.selectOption("#addcol-file", "Obra_Sales_BoQ_List_R15_REV03.xlsm");
+    await page.waitForSelector('#addcol-grid td[data-r="4"][data-c="16"]');
+    check("as abas do arquivo para escolher", (await page.$$eval("#addcol-sheet option", (o) => o.map((x) => x.value).join())) === "BoQ,Sheet1");
+    await page.selectOption("#addcol-sheet", "Sheet1");
+    await page.waitForFunction(() => document.querySelector("#addcol-grid").textContent.includes("está vazia"));
+    await page.selectOption("#addcol-sheet", "BoQ");
+    await page.waitForSelector('#addcol-grid td[data-r="4"][data-c="16"]');
+    await page.click('#addcol-grid td[data-r="3"][data-c="0"]');
+    check("célula vazia: pede o nome", (await page.textContent("#addcol-q")).includes("A célula A4 está vazia") && await page.isVisible("#addcol-name") && await page.isDisabled("#addcol-ok"));
+    await page.click('#addcol-grid td[data-r="4"][data-c="16"]');
+    check("célula com nome: pergunta se muda", (await page.textContent("#addcol-q")) === "A célula Q5 tem “System Type”. Quer mudar o nome?" &&
+      await page.isHidden("#addcol-name") && !(await page.isDisabled("#addcol-ok")), await page.textContent("#addcol-q"));
+    check("diz de onde vêm os dados", (await page.textContent("#addcol-data")).includes("de Q6 até o fim da coluna"), await page.textContent("#addcol-data"));
+    await page.screenshot({ path: path.join(tmp, "adicionar-coluna.png") });
+    await page.click('#addcol-rename [data-rename="1"]');
+    await page.fill("#addcol-name", "Tipo do sistema");
+    await page.evaluate(() => { window.cbaModel.toast = null; });
+    await page.click("#addcol-ok");
+    check("coluna adicionada", (await toast()).includes('Coluna "Tipo do sistema" adicionada') && await page.isHidden("#addcol"));
+    await idle();
+    const added = await model(() => window.cbaModel.result.rows.map((r) => [r["Arquivo Origem"], r.Item, r.c.get("System Type") ?? "", r.c.get("Tipo do sistema") ?? ""]));
+    check("os dados de cada arquivo, no item da mesma linha", added.length > 1 && added.filter((r) => r[2] === "R24V").length > 1 && added.every((r) => r[2] === r[3]) &&
+      (await page.textContent("#grid thead")).includes("Tipo do sistema"), added);
+    await page.keyboard.press("Control+,");
+    await page.waitForSelector("#settings:not([hidden])");
+    check("Ajustes lista a coluna adicionada", (await page.textContent("#added-list")).includes("Tipo do sistema") && (await page.textContent("#added-list")).includes("aba BoQ · Q5 para baixo"));
+    await page.click('#cols-kind [data-cols-kind="sap"]');
+    check("a coluna adicionada é só das listas", (await page.textContent("#added-list")).includes("Nenhuma"));
+    await page.click('#cols-kind [data-cols-kind="boq"]');
+    await page.click('#added-list [data-remove-added="0"]');
+    await idle();
+    await page.click('[data-action="close-settings"]');
+    check("tirar a coluna adicionada", !(await page.textContent("#grid thead")).includes("Tipo do sistema"));
+
     // 8. Atualização do app: no desenvolvimento ela fica desligada (sem faixa); com uma versão nova baixada (simulada
     // aqui), a faixa aparece e Reiniciar agora pede ao programa para trocar. Depois de atualizar, um aviso.
     check("sem faixa de atualização quando não há versão nova", await page.isHidden("#update-bar"));

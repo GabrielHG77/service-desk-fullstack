@@ -154,8 +154,23 @@ input:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
 .comp em{font-style:normal;font-size:11px;color:var(--sub);margin-left:6px}
 .comp .num{text-align:right}
 .rolagem{overflow-x:auto}
-.contalin{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
-.contalin input[data-f=rotulo]{width:170px}.contalin input[data-f=palavra],.contalin input[data-f=formula]{width:200px}
+.rg-faixa{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;padding:14px 20px}
+.rg-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
+.cl{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--line)}
+.cl .nm b{font-weight:500}.cl .nm small{display:block;color:var(--sub);font-size:12px;line-height:16px;overflow-wrap:anywhere}
+.cl .acoes{display:flex;gap:6px}.cl .acoes .btn{padding:4px 10px;font-size:12px}
+.badge{font-size:11px;border-radius:10px;padding:2px 9px;background:var(--card2);color:var(--sub);white-space:nowrap}
+.fora{border-top:1px solid var(--line);padding:12px 20px;font-size:12px;color:var(--sub)}.fora summary{cursor:pointer}.fora p{margin-top:8px;line-height:1.5}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 20px 16px}
+.tile{text-align:left;border:1px solid var(--line);background:var(--card2);color:inherit;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit}
+.tile b{display:block;font-weight:500}.tile span{font-size:12px;color:var(--sub);line-height:16px}
+.tile[aria-pressed=true]{border-color:var(--primary);background:var(--primary-fraca)}
+.builder{margin:0 20px 20px;padding:14px;border:1px solid var(--primary);border-radius:10px;display:grid;gap:10px}
+.builder .lin{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.opd{display:inline-flex;gap:6px;align-items:center}
+.builder select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--card);color:var(--fg)}
+.builder input[type=text]{flex:1;min-width:0}.opd input{width:90px;flex:none}
+.prev{font-size:13px;padding:8px 10px;border-radius:8px;background:var(--card2)}
+@media (max-width:1100px){.rg-grid{grid-template-columns:1fr}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid var(--line);background:var(--card2);color:inherit;border-radius:12px;padding:2px 10px;font-size:12px;cursor:pointer}
 th .mv{border:0;background:none;color:var(--sub);cursor:pointer;padding:0 2px;font-size:11px}
 table.edit{border-collapse:collapse;width:max-content;min-width:100%}
@@ -578,133 +593,229 @@ function viewCaminhos() {
   return sec
 }
 
-// Contas extras: colunas novas à direita do Percentual. Valor digitado, palavra achada nas notas ou fórmula.
-function cardContas() {
-  let contas = (estado.regras.contas || []).map((c) => ({ ...c }))
-  const nomes = [['cif', 'Valor BRL'], ['ii', 'II'], ['siscomex', 'Siscomex'], ['rodoviario', 'Rodoviário'], ['marinha', 'Marinha (só SEA)'], ['origem', 'Origem'],
-    ['armazenagem', 'Armazenagem'], ['honorarios', 'Honorários'], ['freteIntl', 'Frete intl.'], ['outros', 'Outros']]
-  const card = $('<div class="card" style="padding:4px 20px 20px;margin-top:16px"></div>')
-  let foco = null
-  const desenhar = () => {
-    card.innerHTML = `<div style="padding:16px 0 8px">
-      <div style="font-weight:500;margin-bottom:4px">Contas extras (colunas novas)</div>
-      <div style="font-size:12px;color:var(--sub);line-height:1.5">Cada conta vira uma coluna à direita do Percentual, nas duas abas. As colunas que já existem não mudam e continuam como estão.
-        <b>Digitada à mão</b>: você preenche na aba Planilha. <b>Palavra nas notas</b>: o app procura a palavra no PDF e pega o valor que vem depois (vale nas próximas consolidações ou ao reprocessar o mês).
-        <b>Cálculo</b>: fórmula com + − × ÷ e parênteses usando os nomes abaixo, por exemplo <code>cif*0,05</code> ou <code>ii+siscomex</code>; aplica-se também aos pedidos já gravados.</div></div>
-      ${contas.map((c, i) => `<div class="contalin" data-i="${i}">
-        <input data-f="rotulo" placeholder="Nome da coluna" value="${esc(c.rotulo)}">
-        <select data-f="origem"><option value="manual"${c.origem === 'manual' ? ' selected' : ''}>Digitada à mão</option>
-          <option value="palavra"${c.origem === 'palavra' ? ' selected' : ''}>Palavra nas notas</option>
-          <option value="calculo"${c.origem === 'calculo' ? ' selected' : ''}>Cálculo</option></select>
-        ${c.origem === 'palavra' ? `<input data-f="palavra" placeholder="Palavra no PDF" value="${esc(c.palavra || '')}"><label class="mes"><input type="checkbox" data-f="somar" ${c.somar ? 'checked' : ''}> somar todas</label>` : ''}
-        ${c.origem === 'calculo' ? `<input data-f="formula" placeholder="ex.: cif*0,05" value="${esc(c.formula || '')}">` : ''}
-        <label class="mes"><input type="checkbox" data-f="noTotal" ${c.noTotal ? 'checked' : ''}> entra no Total</label>
-        <span class="dim" style="font-size:12px">nome na fórmula: <code>${esc(c.chave || 'novo')}</code></span>
-        <button class="btn ghost" data-rm="${i}">Remover</button></div>`).join('') || '<p class="dim" style="font-size:13px">Nenhuma conta extra ainda.</p>'}
-      <div style="font-size:12px;color:var(--sub);margin:12px 0 6px">Nomes para usar nas fórmulas (clique para inserir):</div>
-      <div class="chips">${[...nomes, ...contas.filter((c) => c.chave).map((c) => [c.chave, c.rotulo])].map(([k, r]) => `<button type="button" class="chip" data-ins="${esc(k)}" title="${esc(r)}">${esc(k)}</button>`).join('')}</div>
-      <div style="display:flex;gap:10px;padding-top:16px;align-items:center">
-        <button class="btn ghost" id="b-nova">+ Nova conta</button>
-        <button class="btn" id="b-salvar-contas">Salvar contas</button>
-        <span class="dim" id="aviso-contas" style="font-size:13px"></span></div>`
-    card.querySelectorAll('.contalin').forEach((lin) => {
-      const c = contas[Number(lin.dataset.i)]
-      lin.querySelectorAll('[data-f]').forEach((el) => {
-        el.onfocus = () => { if (el.dataset.f === 'formula') foco = el }
-        el.onchange = () => {
-          const f = el.dataset.f
-          c[f] = el.type === 'checkbox' ? el.checked : el.value
-          if (f === 'origem') desenhar()
-        }
-      })
-    })
-    card.querySelectorAll('[data-rm]').forEach((b) => {
-      b.onclick = () => {
-        const c = contas[Number(b.dataset.rm)]
-        if (c.chave && !confirm('Remover "' + c.rotulo + '"? A coluna é esvaziada na planilha (fica uma cópia em .bak.xlsx).')) return
-        contas.splice(Number(b.dataset.rm), 1)
-        desenhar()
-      }
-    })
-    card.querySelectorAll('[data-ins]').forEach((b) => {
-      b.onclick = () => { if (foco) { foco.value += (foco.value && !/[+\-*/( ]$/.test(foco.value) ? '+' : '') + b.dataset.ins; foco.dispatchEvent(new Event('change')) } }
-    })
-    card.querySelector('#b-nova').onclick = () => { contas.push({ chave: '', rotulo: '', origem: 'manual', noTotal: true }); desenhar() }
-    card.querySelector('#b-salvar-contas').onclick = async (e) => {
-      const aviso = card.querySelector('#aviso-contas')
-      if (contas.some((c) => !String(c.rotulo || '').trim())) { aviso.textContent = 'Toda conta precisa de um nome.'; return }
-      e.target.disabled = true
-      aviso.textContent = 'Gravando na planilha…'
-      try {
-        estado = await api('/api/contas', contas)
-        planilha = null; abasPl = {}
-        render()
-      } catch (err) { e.target.disabled = false; aviso.textContent = ''; alert(err.message) }
-    }
+// ---------- Regras de cálculo ----------
+// Esquerda: a faixa e tudo que compõe o Total, com chave liga/desliga que grava na hora.
+// Direita: regras prontas (percentual, regra de 3, soma/subtração, divisão) e as outras formas de criar uma conta.
+const COLS_FORMULA = [['cif', 'Valor BRL (CIF)'], ['ii', 'II Recolhido'], ['siscomex', 'Tx. Siscomex'], ['rodoviario', 'Frete rodoviário'],
+  ['marinha', 'Marinha mercante (só SEA)'], ['origem', 'Despesas na origem'], ['armazenagem', 'Armazenagem'], ['honorarios', 'Honorários'],
+  ['freteIntl', 'Frete internacional'], ['outros', 'Outros (manual)']]
+const MODELOS = [
+  ['pct', 'Percentual de uma coluna', 'Ex.: 5% do valor da carga'],
+  ['regra3', 'Regra de 3', 'Se A vale B, quanto vale C?'],
+  ['soma', 'Somar ou subtrair', 'Uma coluna mais ou menos outra'],
+  ['razao', 'Dividir uma coluna por outra', 'Ex.: custo por unidade'],
+  ['livre', 'Fórmula livre', 'Você escreve a conta'],
+  ['palavra', 'Palavra nas notas', 'Pega o valor no PDF'],
+  ['manual', 'Digitada à mão', 'Você preenche na planilha'],
+]
+const ORIGEM_ROTULO = { manual: 'digitada', palavra: 'nota PDF', calculo: 'cálculo' }
+let rgEdit = null // o que está aberto no painel "Adicionar conta"
+let amostraRg // um pedido real para a prévia: undefined = ainda não carregou, null = não há
+
+const colunasDe = (ate) => [...COLS_FORMULA, ...(estado.regras.contas || []).filter((c) => ate == null || c.pos < ate).map((c) => [c.chave, c.rotulo])]
+
+function formulaLegivel(f) {
+  const nomes = Object.fromEntries(colunasDe().map(([k, r]) => [k.toLowerCase(), r]))
+  return String(f || '').replace(/[a-zA-Z][a-zA-Z0-9]*/g, (id) => nomes[id.toLowerCase()] || id)
+}
+
+function modeloVazio(tpl) {
+  return { tpl, idx: null, nome: '', noTotal: true, a: { k: 'cif', n: '' }, b: { k: 'ii', n: '' }, c: { k: 'cif', n: '' }, op: '+', pct: '', palavra: '', somar: false, formula: '' }
+}
+
+function modeloDe(c, idx) {
+  const e = { ...modeloVazio(c.origem === 'calculo' ? 'livre' : c.origem), idx, nome: c.rotulo, noTotal: !!c.noTotal }
+  e.palavra = c.palavra || ''; e.somar = !!c.somar; e.formula = c.formula || ''
+  return e
+}
+
+const opd = (o) => { const n = String(o.n || '').trim(); return o.k === '#' ? (n.startsWith('-') ? `(${n})` : n || '0') : o.k }
+
+function formulaDoModelo(e) {
+  const a = opd(e.a), b = opd(e.b), c = opd(e.c)
+  switch (e.tpl) {
+    case 'pct': return String(e.pct).trim() ? `${a}*${String(e.pct).trim()}/100` : ''
+    case 'regra3': return `(${b}*${c})/${a}`
+    case 'soma': return `${a}${e.op}${b}`
+    case 'razao': return `${a}/${b}`
+    case 'livre': return String(e.formula).trim()
   }
-  desenhar()
-  return card
+  return ''
+}
+
+// Conta da prévia: troca os nomes pelos números do pedido e só então calcula (nada além de números e + − × ÷).
+function avaliarPrevia(f, v) {
+  const src = f.replace(/[a-zA-Z][a-zA-Z0-9]*/g, (id) => {
+    const k = Object.keys(v).find((x) => x.toLowerCase() === id.toLowerCase())
+    if (k === undefined) throw new Error('nome')
+    return '(' + Number(v[k] || 0).toFixed(6) + ')'
+  }).replace(/,/g, '.')
+  if (!/^[0-9+\-*/(). ]*$/.test(src)) throw new Error('forma')
+  const r = Function('"use strict";return (' + src + ')')()
+  return Number.isFinite(r) ? r : 0
 }
 
 function viewRegras() {
   const r = estado.regras
-  const sec = $('<section></section>')
+  const contas = r.contas || []
   const comps = estado.componentes || []
-  const card = $(`<div class="card" style="padding:4px 20px 20px">
-    <div style="padding:16px 0">
-      <div style="font-weight:500;margin-bottom:4px">Faixa esperada</div>
-      <div style="font-size:12px;color:var(--sub);margin-bottom:10px">Fora dela o pedido entra na lista de avisos e aparece destacado no gráfico. Não impede a gravação.</div>
-      <div style="display:flex;gap:10px;align-items:center">
-        <input type="number" id="f-min" step="0.5" min="0" max="999" value="${(r.faixa.min * 100).toFixed(1)}" style="width:90px">
-        <span class="dim">% até</span>
-        <input type="number" id="f-max" step="0.5" min="0" max="999" value="${(r.faixa.max * 100).toFixed(1)}" style="width:90px">
-        <span class="dim">%</span></div></div>
+  const sec = $('<section></section>')
 
-    <div style="padding:16px 0;border-top:1px solid var(--line)">
-      <div style="font-weight:500;margin-bottom:4px">O que entra no custo</div>
-      <div style="font-size:12px;color:var(--sub);margin-bottom:10px">Muda o Total, o Percentual e a fórmula gravada na planilha. Vale para as próximas consolidações; o que já está gravado só muda ao reprocessar o mês.</div>
-      ${comps.map((c) => `<label class="mes" style="padding:5px 0">
-        <input type="checkbox" data-comp="${esc(c.chave)}" ${r.custo.includes(c.chave) ? 'checked' : ''}>
-        ${esc(c.rotulo)}${c.imposto ? ' <span class="dim" style="font-size:12px">· imposto</span>' : ''}</label>`).join('')}
-      <div style="font-size:12px;color:var(--sub);margin-top:10px">A coluna <code>Outros</code> entra sempre: é o campo que você preenche à mão na planilha.</div></div>
+  const lerCusto = () => [...sec.querySelectorAll('input[data-comp]:checked')].map((c) => c.dataset.comp)
+  const salvarRegras = async (corpo) => {
+    const v = corpo || { faixa: { min: Number(sec.querySelector('#f-min').value) / 100, max: Number(sec.querySelector('#f-max').value) / 100 }, custo: lerCusto() }
+    const aviso = sec.querySelector('#aviso-regras')
+    if (!(v.faixa.min >= 0 && v.faixa.max > v.faixa.min)) { aviso.textContent = 'A faixa máxima tem que ser maior que a mínima.'; return }
+    if (!v.custo.length) { aviso.textContent = 'Deixe pelo menos um componente ligado.'; return }
+    try { estado = await api('/api/regras', v); planilha = null; abasPl = {}; render() } catch (e) { alert(e.message) }
+  }
+  const salvarContas = async (lista) => {
+    const aviso = sec.querySelector('#aviso-regras')
+    aviso.textContent = 'Gravando na planilha…'
+    try { estado = await api('/api/contas', lista); planilha = null; abasPl = {}; rgEdit = null; render() } catch (e) { aviso.textContent = ''; alert(e.message) }
+  }
 
-    <div style="padding:16px 0;border-top:1px solid var(--line)">
-      <div style="font-weight:500;margin-bottom:4px">Fora da conta, de propósito</div>
-      <div style="font-size:12px;color:var(--sub)">PIS, COFINS e ICMS não aparecem acima porque são recuperáveis — a empresa credita depois, então não são despesa de importação. O app nem chega a ler essas colunas. Incluí-los já fez o fator aparecer entre 69% e 200%, o que parecia bug e era a conta errada.</div></div>
+  const origemMat = { ii: 'arquivo de materiais', siscomex: 'arquivo de materiais' }
+  sec.append($(`<div class="card rg-faixa">
+    <b style="font-weight:500">Faixa esperada</b>
+    <input type="number" id="f-min" step="0.5" min="0" max="999" value="${(r.faixa.min * 100).toFixed(1)}" style="width:84px;flex:none">
+    <span class="dim">% até</span>
+    <input type="number" id="f-max" step="0.5" min="0" max="999" value="${(r.faixa.max * 100).toFixed(1)}" style="width:84px;flex:none">
+    <span class="dim">%</span>
+    <span class="dim" style="font-size:12px;flex:1;min-width:200px">Fora dela o pedido vai para a lista de avisos. Não impede a gravação.</span>
+    <span class="dim" id="aviso-regras" style="font-size:13px"></span>
+    <button class="btn ghost" id="b-padrao">Voltar ao padrão</button></div>`))
 
-    <div style="display:flex;gap:10px;padding-top:4px;align-items:center">
-      <button class="btn" id="b-salvar">Salvar regras</button>
-      <button class="btn ghost" id="b-padrao">Voltar ao padrão</button>
-      <span class="dim" id="aviso-regras" style="font-size:13px"></span></div></div>`)
+  const grade = $('<div class="rg-grid"></div>')
+  const esq = $('<div class="card" style="padding:4px 0 0"></div>')
+  esq.append($(`<div style="padding:16px 20px 12px"><div style="font-weight:500">O que compõe o Total</div>
+    <div style="font-size:12px;color:var(--sub);margin-top:2px">Ligue ou desligue; grava na hora. Vale para as próximas consolidações. O que já está na planilha só muda ao reprocessar o mês.</div></div>`))
 
-  const lidas = () => ({
-    faixa: { min: Number(card.querySelector('#f-min').value) / 100, max: Number(card.querySelector('#f-max').value) / 100 },
-    custo: [...card.querySelectorAll('input[data-comp]:checked')].map((c) => c.dataset.comp),
+  const linhas = []
+  for (const c of comps) {
+    linhas.push(`<label class="cl"><input type="checkbox" data-comp="${esc(c.chave)}" ${r.custo.includes(c.chave) ? 'checked' : ''}>
+      <span class="nm"><b>${esc(c.rotulo)}</b><small>${esc(origemMat[c.chave] || 'nota de débito (PDF)')}</small></span>
+      <span class="badge">${c.imposto ? 'imposto' : 'logística'}</span><span></span></label>`)
+  }
+  linhas.push(`<label class="cl"><input type="checkbox" checked disabled>
+    <span class="nm"><b>Outros</b><small>sempre no Total · você preenche na aba Planilha</small></span><span class="badge">digitada</span><span></span></label>`)
+  contas.forEach((c, i) => {
+    const detalhe = c.origem === 'calculo' ? '= ' + formulaLegivel(c.formula) : c.origem === 'palavra' ? `palavra “${c.palavra}” nas notas${c.somar ? ' (soma todas)' : ''}` : 'digitada na aba Planilha'
+    linhas.push(`<div class="cl"><input type="checkbox" data-nt="${i}" ${c.noTotal ? 'checked' : ''} title="Entra no Total">
+      <span class="nm"><b>${esc(c.rotulo)}</b><small>${esc(detalhe)}</small></span><span class="badge">${ORIGEM_ROTULO[c.origem]}</span>
+      <span class="acoes"><button class="btn ghost" data-ed="${i}">Editar</button><button class="btn ghost" data-rm="${i}">Remover</button></span></div>`)
   })
-  const salvar = async (regras, botao) => {
-    botao.disabled = true
-    try {
-      estado = await api('/api/regras', regras)
-      planilha = null // os gráficos são recalculados com as regras novas
-      render()
-    } catch (e) { botao.disabled = false; alert(e.message) }
-  }
-  card.querySelector('#b-salvar').onclick = (e) => {
-    const v = lidas()
-    if (!(v.faixa.min >= 0 && v.faixa.max > v.faixa.min)) {
-      card.querySelector('#aviso-regras').textContent = 'A faixa máxima tem que ser maior que a mínima.'
-      return
+  esq.append($(`<div>${linhas.join('')}</div>`))
+  esq.append($(`<details class="fora"><summary>Fora da conta, de propósito</summary>
+    <p>PIS, COFINS e ICMS não aparecem acima porque são recuperáveis — a empresa credita depois, então não são despesa de importação. O app nem chega a ler essas colunas. Incluí-los já fez o fator aparecer entre 69% e 200%, o que parecia bug e era a conta errada.</p></details>`))
+
+  const dir = $('<div class="card" style="padding:4px 0 0"></div>')
+  dir.append($(`<div style="padding:16px 20px 12px"><div style="font-weight:500">Adicionar conta</div>
+    <div style="font-size:12px;color:var(--sub);margin-top:2px">Vira uma coluna nova à direita do Percentual, nas duas abas. As colunas que já existem não mudam.</div></div>`))
+  dir.append($(`<div class="tiles">${MODELOS.map(([k, t, d]) => `<button type="button" class="tile" data-tpl="${k}" aria-pressed="${rgEdit && rgEdit.tpl === k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>`))
+  const painel = $('<div></div>')
+  dir.append(painel)
+  if (rgEdit) construtor(painel, salvarContas)
+
+  grade.append(esq, dir)
+  sec.append(grade)
+
+  sec.querySelector('#f-min').onchange = () => salvarRegras()
+  sec.querySelector('#f-max').onchange = () => salvarRegras()
+  sec.querySelectorAll('input[data-comp]').forEach((i) => { i.onchange = () => salvarRegras() })
+  sec.querySelector('#b-padrao').onclick = () => salvarRegras({ faixa: { min: 0.24, max: 0.30 }, custo: comps.map((c) => c.chave) })
+  sec.querySelectorAll('input[data-nt]').forEach((i) => {
+    i.onchange = () => salvarContas(contas.map((c, k) => (k === Number(i.dataset.nt) ? { ...c, noTotal: i.checked } : c)))
+  })
+  sec.querySelectorAll('[data-ed]').forEach((b) => { b.onclick = () => { rgEdit = modeloDe(contas[Number(b.dataset.ed)], Number(b.dataset.ed)); render() } })
+  sec.querySelectorAll('[data-rm]').forEach((b) => {
+    b.onclick = () => {
+      const c = contas[Number(b.dataset.rm)]
+      if (confirm('Remover "' + c.rotulo + '"? A coluna é esvaziada na planilha (fica uma cópia em .bak.xlsx).')) salvarContas(contas.filter((_, k) => k !== Number(b.dataset.rm)))
     }
-    if (!v.custo.length) {
-      card.querySelector('#aviso-regras').textContent = 'Escolha pelo menos um componente.'
-      return
-    }
-    salvar(v, e.target)
-  }
-  card.querySelector('#b-padrao').onclick = (e) => salvar({ faixa: { min: 0.24, max: 0.30 }, custo: comps.map((c) => c.chave) }, e.target)
-  sec.append(card)
-  sec.append(cardContas())
+  })
+  sec.querySelectorAll('.tile').forEach((t) => { t.onclick = () => { rgEdit = modeloVazio(t.dataset.tpl); render() } })
   return sec
+}
+
+// O painel de montagem da conta: campos do modelo escolhido, prévia com um pedido real e Adicionar/Salvar.
+function construtor(painel, salvarContas) {
+  const e = rgEdit
+  const contas = estado.regras.contas || []
+  const editada = e.idx != null ? contas[e.idx] : null
+  const cols = colunasDe(editada ? editada.pos : null)
+  const operando = (id, o) => `<span class="opd"><select data-o="${id}">${cols.map(([k, r]) => `<option value="${esc(k)}"${o.k === k ? ' selected' : ''}>${esc(r)}</option>`).join('')}
+    <option value="#"${o.k === '#' ? ' selected' : ''}>valor fixo…</option></select><input type="text" inputmode="decimal" data-on="${id}" placeholder="0,00" value="${esc(o.n)}" ${o.k === '#' ? '' : 'hidden'}></span>`
+  const corpo = {
+    pct: `<div class="lin">Calcular <input type="text" inputmode="decimal" data-f="pct" placeholder="5" value="${esc(e.pct)}" style="width:70px;flex:none"> % de ${operando('a', e.a)}</div>`,
+    regra3: `<div class="lin">Se ${operando('a', e.a)} corresponde a ${operando('b', e.b)},</div><div class="lin">então ${operando('c', e.c)} corresponde a <b>?</b></div>
+      <div class="dim" style="font-size:12px">Resultado = B × C ÷ A</div>`,
+    soma: `<div class="lin">${operando('a', e.a)} <select data-f="op" style="flex:none"><option value="+"${e.op === '+' ? ' selected' : ''}>mais</option><option value="-"${e.op === '-' ? ' selected' : ''}>menos</option></select> ${operando('b', e.b)}</div>`,
+    razao: `<div class="lin">${operando('a', e.a)} dividido por ${operando('b', e.b)}</div>`,
+    livre: `<div class="lin"><input type="text" data-f="formula" placeholder="ex.: cif*0,05 + ii" value="${esc(e.formula)}"></div>
+      <div class="chips">${cols.map(([k, r]) => `<button type="button" class="chip" data-ins="${esc(k)}" title="${esc(r)}">${esc(k)}</button>`).join('')}</div>
+      <div class="dim" style="font-size:12px">Use + − × ÷ e parênteses. Clique num nome para inserir.</div>`,
+    palavra: `<div class="lin"><input type="text" data-f="palavra" placeholder="Palavra no PDF (ex.: Taxa de lacre)" value="${esc(e.palavra)}"></div>
+      <label class="mes"><input type="checkbox" data-f="somar" ${e.somar ? 'checked' : ''}> somar todas as ocorrências (senão, só a primeira)</label>
+      <div class="dim" style="font-size:12px">Pega o valor que vem logo depois da palavra. Vale nas próximas consolidações; pedidos já gravados só ao reprocessar o mês.</div>`,
+    manual: '<div class="dim" style="font-size:12px">A coluna nasce vazia; você digita os valores na aba Planilha.</div>',
+  }[e.tpl]
+  const calc = ['pct', 'regra3', 'soma', 'razao', 'livre'].includes(e.tpl)
+  painel.append($(`<div class="builder">
+    <div class="lin"><input type="text" data-f="nome" placeholder="Nome da coluna" value="${esc(e.nome)}"></div>
+    ${corpo}
+    ${calc ? '<div class="prev" id="prev"></div>' : ''}
+    <label class="mes"><input type="checkbox" data-f="noTotal" ${e.noTotal ? 'checked' : ''}> entra no Total</label>
+    <div class="lin"><button class="btn" id="b-add">${editada ? 'Salvar alterações' : 'Adicionar à planilha'}</button><button class="btn ghost" id="b-cancel">Cancelar</button></div></div>`))
+
+  const prev = painel.querySelector('#prev')
+  const atualizaPrev = () => {
+    if (!prev) return
+    const f = formulaDoModelo(e)
+    if (amostraRg === undefined) { prev.textContent = 'Carregando um pedido para a prévia…'; return }
+    if (!amostraRg) { prev.textContent = 'Sem pedidos gravados ainda para mostrar uma prévia.'; return }
+    if (!f) { prev.textContent = 'Preencha os campos para ver a prévia.'; return }
+    try {
+      const v = { cif: amostraRg.cif, ...(amostraRg.comp || {}) }
+      prev.innerHTML = `Com o pedido <b>${esc(amostraRg.nref)}</b> (${esc(amostraRg.modal)}): <b>R$ ${brl2(avaliarPrevia(f, v))}</b>`
+    } catch (err) { prev.textContent = 'Ainda não dá para calcular: confira os campos.' }
+  }
+  if (calc && amostraRg === undefined) {
+    api('/api/planilha').then((r) => { amostraRg = (r.pedidos || [])[0] || null }).catch(() => { amostraRg = null }).then(atualizaPrev)
+  }
+  atualizaPrev()
+
+  painel.querySelectorAll('[data-f]').forEach((el) => {
+    const f = el.dataset.f
+    el.oninput = el.onchange = () => { e[f] = el.type === 'checkbox' ? el.checked : el.value; atualizaPrev() }
+  })
+  painel.querySelectorAll('select[data-o]').forEach((s) => {
+    s.onchange = () => {
+      e[s.dataset.o].k = s.value
+      painel.querySelector(`input[data-on=${s.dataset.o}]`).hidden = s.value !== '#'
+      atualizaPrev()
+    }
+  })
+  painel.querySelectorAll('input[data-on]').forEach((i) => { i.oninput = () => { e[i.dataset.on].n = i.value; atualizaPrev() } })
+  painel.querySelectorAll('[data-ins]').forEach((b) => {
+    b.onclick = () => {
+      const f = painel.querySelector('[data-f=formula]')
+      f.value += (f.value && !/[+\-*/( ]$/.test(f.value) ? '+' : '') + b.dataset.ins
+      f.dispatchEvent(new Event('input'))
+    }
+  })
+  painel.querySelector('#b-cancel').onclick = () => { rgEdit = null; render() }
+  painel.querySelector('#b-add').onclick = () => {
+    if (!String(e.nome).trim()) { alert('Dê um nome para a coluna.'); return }
+    const formula = formulaDoModelo(e)
+    if (calc && !formula) { alert('Preencha os campos da conta.'); return }
+    if (e.tpl === 'palavra' && !String(e.palavra).trim()) { alert('Informe a palavra que o app deve procurar nas notas.'); return }
+    const nova = {
+      chave: editada ? editada.chave : '', pos: editada ? editada.pos : 0, rotulo: String(e.nome).trim(), noTotal: e.noTotal,
+      origem: calc ? 'calculo' : e.tpl, formula: calc ? formula : '', palavra: e.tpl === 'palavra' ? String(e.palavra).trim() : '', somar: e.tpl === 'palavra' && e.somar,
+    }
+    salvarContas(editada ? contas.map((c, k) => (k === e.idx ? nova : c)) : [...contas, nova])
+  }
 }
 
 

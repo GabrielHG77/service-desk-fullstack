@@ -244,10 +244,17 @@ func (p *Planilha) GravarPedido(ped *Pedido, regras Regras) error {
 			if err := p.f.SetCellFormula(modal, cel(col, n), regras.FormulaConta(modal, c, n)); err != nil {
 				return err
 			}
-			p.f.SetCellStyle(modal, cel(col, n), cel(col, n), p.estMoeda)
+			p.f.SetCellStyle(modal, cel(col, n), cel(col, n), p.estiloConta(c))
 		}
 	}
 	return nil
+}
+
+func (p *Planilha) estiloConta(c Conta) int {
+	if c.Formato == "percentual" {
+		return p.estPct
+	}
+	return p.estMoeda
 }
 
 // GarantirContas põe a planilha de acordo com as contas extras: cabeçalho de cada uma, fórmula das contas de cálculo
@@ -283,7 +290,7 @@ func (p *Planilha) GarantirContas(regras Regras, removidas []Conta) error {
 				if err := p.f.SetCellFormula(modal, cel(col, n), regras.FormulaConta(modal, c, n)); err != nil {
 					return err
 				}
-				p.f.SetCellStyle(modal, cel(col, n), cel(col, n), p.estMoeda)
+				p.f.SetCellStyle(modal, cel(col, n), cel(col, n), p.estiloConta(c))
 			}
 			if err := p.f.SetCellFormula(modal, cel(L.total, n), regras.FormulaTotal(modal, n)); err != nil {
 				return err
@@ -432,7 +439,9 @@ func LerConsolidado(caminho string, regras Regras) (*Consolidado, error) {
 			}
 			vc := regras.ValoresContas(modal, func(c int) float64 { return numCru(celDa(l, c)) })
 			for _, ct := range regras.Contas {
-				p.Comp[ct.Chave] = vc[ct.Chave]
+				if ct.Formato != "percentual" {
+					p.Comp[ct.Chave] = vc[ct.Chave]
+				}
 				if ct.NoTotal {
 					p.Total += vc[ct.Chave]
 				}

@@ -603,12 +603,15 @@ const MODELOS = [
   ['pct', 'Percentual de uma coluna', 'Ex.: 5% do valor da carga'],
   ['regra3', 'Regra de 3', 'Se A vale B, quanto vale C?'],
   ['soma', 'Somar ou subtrair', 'Uma coluna mais ou menos outra'],
-  ['razao', 'Dividir uma coluna por outra', 'Ex.: custo por unidade'],
+  ['razao', 'Dividir uma coluna por outra', 'Resultado em R$ ou em %'],
+  ['variacao', 'Variação percentual', 'Quanto A passou de B, em %'],
   ['livre', 'Fórmula livre', 'Você escreve a conta'],
   ['palavra', 'Palavra nas notas', 'Pega o valor no PDF'],
   ['manual', 'Digitada à mão', 'Você preenche na planilha'],
 ]
 const ORIGEM_ROTULO = { manual: 'digitada', palavra: 'nota PDF', calculo: 'cálculo' }
+const rotuloOrigem = (c) => ORIGEM_ROTULO[c.origem] + (c.formato === 'percentual' ? ' · %' : '')
+const rgRedesenha = () => render()
 let rgEdit = null // o que está aberto no painel "Adicionar conta"
 let amostraRg // um pedido real para a prévia: undefined = ainda não carregou, null = não há
 
@@ -620,11 +623,11 @@ function formulaLegivel(f) {
 }
 
 function modeloVazio(tpl) {
-  return { tpl, idx: null, nome: '', noTotal: true, a: { k: 'cif', n: '' }, b: { k: 'ii', n: '' }, c: { k: 'cif', n: '' }, op: '+', pct: '', palavra: '', somar: false, formula: '' }
+  return { tpl, idx: null, nome: '', noTotal: tpl !== 'variacao', formato: tpl === 'variacao' ? 'percentual' : 'moeda', a: { k: 'cif', n: '' }, b: { k: 'ii', n: '' }, c: { k: 'cif', n: '' }, op: '+', pct: '', palavra: '', somar: false, formula: '' }
 }
 
 function modeloDe(c, idx) {
-  const e = { ...modeloVazio(c.origem === 'calculo' ? 'livre' : c.origem), idx, nome: c.rotulo, noTotal: !!c.noTotal }
+  const e = { ...modeloVazio(c.origem === 'calculo' ? 'livre' : c.origem), idx, nome: c.rotulo, noTotal: !!c.noTotal, formato: c.formato || 'moeda' }
   e.palavra = c.palavra || ''; e.somar = !!c.somar; e.formula = c.formula || ''
   return e
 }
@@ -638,6 +641,7 @@ function formulaDoModelo(e) {
     case 'regra3': return `(${b}*${c})/${a}`
     case 'soma': return `${a}${e.op}${b}`
     case 'razao': return `${a}/${b}`
+    case 'variacao': return `(${a}-${b})/${b}`
     case 'livre': return String(e.formula).trim()
   }
   return ''
@@ -701,8 +705,8 @@ function viewRegras() {
     <span class="nm"><b>Outros</b><small>sempre no Total · você preenche na aba Planilha</small></span><span class="badge">digitada</span><span></span></label>`)
   contas.forEach((c, i) => {
     const detalhe = c.origem === 'calculo' ? '= ' + formulaLegivel(c.formula) : c.origem === 'palavra' ? `palavra “${c.palavra}” nas notas${c.somar ? ' (soma todas)' : ''}` : 'digitada na aba Planilha'
-    linhas.push(`<div class="cl"><input type="checkbox" data-nt="${i}" ${c.noTotal ? 'checked' : ''} title="Entra no Total">
-      <span class="nm"><b>${esc(c.rotulo)}</b><small>${esc(detalhe)}</small></span><span class="badge">${ORIGEM_ROTULO[c.origem]}</span>
+    linhas.push(`<div class="cl"><input type="checkbox" data-nt="${i}" ${c.noTotal ? 'checked' : ''} ${c.formato === 'percentual' ? 'disabled' : ''} title="${c.formato === 'percentual' ? 'Percentual não entra no Total' : 'Entra no Total'}">
+      <span class="nm"><b>${esc(c.rotulo)}</b><small>${esc(detalhe)}</small></span><span class="badge">${rotuloOrigem(c)}</span>
       <span class="acoes"><button class="btn ghost" data-ed="${i}">Editar</button><button class="btn ghost" data-rm="${i}">Remover</button></span></div>`)
   })
   esq.append($(`<div>${linhas.join('')}</div>`))
@@ -752,6 +756,7 @@ function construtor(painel, salvarContas) {
       <div class="dim" style="font-size:12px">Resultado = B × C ÷ A</div>`,
     soma: `<div class="lin">${operando('a', e.a)} <select data-f="op" style="flex:none"><option value="+"${e.op === '+' ? ' selected' : ''}>mais</option><option value="-"${e.op === '-' ? ' selected' : ''}>menos</option></select> ${operando('b', e.b)}</div>`,
     razao: `<div class="lin">${operando('a', e.a)} dividido por ${operando('b', e.b)}</div>`,
+    variacao: `<div class="lin">${operando('a', e.a)} comparado a ${operando('b', e.b)}</div><div class="dim" style="font-size:12px">Resultado = (A − B) ÷ B, mostrado em %</div>`,
     livre: `<div class="lin"><input type="text" data-f="formula" placeholder="ex.: cif*0,05 + ii" value="${esc(e.formula)}"></div>
       <div class="chips">${cols.map(([k, r]) => `<button type="button" class="chip" data-ins="${esc(k)}" title="${esc(r)}">${esc(k)}</button>`).join('')}</div>
       <div class="dim" style="font-size:12px">Use + − × ÷ e parênteses. Clique num nome para inserir.</div>`,
@@ -760,12 +765,13 @@ function construtor(painel, salvarContas) {
       <div class="dim" style="font-size:12px">Pega o valor que vem logo depois da palavra. Vale nas próximas consolidações; pedidos já gravados só ao reprocessar o mês.</div>`,
     manual: '<div class="dim" style="font-size:12px">A coluna nasce vazia; você digita os valores na aba Planilha.</div>',
   }[e.tpl]
-  const calc = ['pct', 'regra3', 'soma', 'razao', 'livre'].includes(e.tpl)
+  const calc = ['pct', 'regra3', 'soma', 'razao', 'variacao', 'livre'].includes(e.tpl)
   painel.append($(`<div class="builder">
     <div class="lin"><input type="text" data-f="nome" placeholder="Nome da coluna" value="${esc(e.nome)}"></div>
     ${corpo}
     ${calc ? '<div class="prev" id="prev"></div>' : ''}
-    <label class="mes"><input type="checkbox" data-f="noTotal" ${e.noTotal ? 'checked' : ''}> entra no Total</label>
+    ${calc ? `<div class="lin">Resultado em <select data-f="formato" style="flex:none"><option value="moeda"${e.formato !== 'percentual' ? ' selected' : ''}>R$ (valor)</option><option value="percentual"${e.formato === 'percentual' ? ' selected' : ''}>% (percentual)</option></select></div>` : ''}
+    <label class="mes"><input type="checkbox" data-f="noTotal" ${e.noTotal && e.formato !== 'percentual' ? 'checked' : ''} ${e.formato === 'percentual' ? 'disabled' : ''}> entra no Total${e.formato === 'percentual' ? ' (percentual não entra)' : ''}</label>
     <div class="lin"><button class="btn" id="b-add">${editada ? 'Salvar alterações' : 'Adicionar à planilha'}</button><button class="btn ghost" id="b-cancel">Cancelar</button></div></div>`))
 
   const prev = painel.querySelector('#prev')
@@ -777,7 +783,7 @@ function construtor(painel, salvarContas) {
     if (!f) { prev.textContent = 'Preencha os campos para ver a prévia.'; return }
     try {
       const v = { cif: amostraRg.cif, ...(amostraRg.comp || {}) }
-      prev.innerHTML = `Com o pedido <b>${esc(amostraRg.nref)}</b> (${esc(amostraRg.modal)}): <b>R$ ${brl2(avaliarPrevia(f, v))}</b>`
+      prev.innerHTML = `Com o pedido <b>${esc(amostraRg.nref)}</b> (${esc(amostraRg.modal)}): <b>${e.formato === 'percentual' ? pct(avaliarPrevia(f, v)) : 'R$ ' + brl2(avaliarPrevia(f, v))}</b>`
     } catch (err) { prev.textContent = 'Ainda não dá para calcular: confira os campos.' }
   }
   if (calc && amostraRg === undefined) {
@@ -787,7 +793,10 @@ function construtor(painel, salvarContas) {
 
   painel.querySelectorAll('[data-f]').forEach((el) => {
     const f = el.dataset.f
-    el.oninput = el.onchange = () => { e[f] = el.type === 'checkbox' ? el.checked : el.value; atualizaPrev() }
+    el.oninput = el.onchange = () => {
+      e[f] = el.type === 'checkbox' ? el.checked : el.value
+      if (f === 'formato') { if (e.formato === 'percentual') e.noTotal = false; rgRedesenha() } else atualizaPrev()
+    }
   })
   painel.querySelectorAll('select[data-o]').forEach((s) => {
     s.onchange = () => {
@@ -811,7 +820,8 @@ function construtor(painel, salvarContas) {
     if (calc && !formula) { alert('Preencha os campos da conta.'); return }
     if (e.tpl === 'palavra' && !String(e.palavra).trim()) { alert('Informe a palavra que o app deve procurar nas notas.'); return }
     const nova = {
-      chave: editada ? editada.chave : '', pos: editada ? editada.pos : 0, rotulo: String(e.nome).trim(), noTotal: e.noTotal,
+      chave: editada ? editada.chave : '', pos: editada ? editada.pos : 0, rotulo: String(e.nome).trim(), noTotal: e.noTotal && !(calc && e.formato === 'percentual'),
+      formato: calc && e.formato === 'percentual' ? 'percentual' : '',
       origem: calc ? 'calculo' : e.tpl, formula: calc ? formula : '', palavra: e.tpl === 'palavra' ? String(e.palavra).trim() : '', somar: e.tpl === 'palavra' && e.somar,
     }
     salvarContas(editada ? contas.map((c, k) => (k === e.idx ? nova : c)) : [...contas, nova])
@@ -1066,7 +1076,7 @@ function detalhePl(ps) {
 // De onde vem o custo, componente por componente, conforme as regras de cálculo.
 function composicaoPl(lista) {
   const defs = [...(estado.componentes || []).map((c) => ({ k: c.chave, r: c.rotulo, imp: c.imposto })), { k: 'outros', r: 'Outros (manual)', imp: false },
-    ...(estado.regras.contas || []).map((c) => ({ k: c.chave, r: c.rotulo, imp: false, extra: c.noTotal }))]
+    ...(estado.regras.contas || []).filter((c) => c.formato !== 'percentual').map((c) => ({ k: c.chave, r: c.rotulo, imp: false, extra: c.noTotal }))]
   const usa = new Set(estado.regras.custo)
   const cif = lista.reduce((a, p) => a + p.cif, 0)
   const linhas = defs.map((d) => ({ ...d, v: lista.reduce((a, p) => a + ((p.comp || {})[d.k] || 0), 0), dentro: d.k === 'outros' || usa.has(d.k) || d.extra === true })).filter((l) => l.v)
@@ -1087,11 +1097,11 @@ function tabelaPl(modal, nref) {
   const a = abasPl[modal]
   const linhas = a.linhas.filter((l) => l.nref === nref)
   const calc = new Set(a.calculadas)
-  const pctCol = a.calculadas[1]
+  const pcts = new Set(a.percentuais || [a.calculadas[1]])
   const outrosCol = a.calculadas[0] - 1
   const celula = (l, c, v) => {
     const numerica = !COL_TEXTO.has(c) && c !== 2
-    const txt = calc.has(c) ? (v === '' ? '' : c === pctCol ? pct(v) : brl2(v))
+    const txt = calc.has(c) ? (v === '' ? '' : pcts.has(c) ? pct(v) : brl2(v))
       : c === 2 || COL_TEXTO.has(c) || c === 1 ? v : c === 9 ? fmtNum(v, 0, 3) : fmtNum(v, 2, 2)
     const editavel = !calc.has(c) && c > 1 && c !== 7 && !(l.total && c === 8) && (l.total || c <= 13)
     if (!editavel) return `<td class="ro ${numerica ? 'n' : ''}">${esc(txt)}</td>`

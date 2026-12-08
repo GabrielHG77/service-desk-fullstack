@@ -26,6 +26,7 @@ type Conta struct {
 	Somar   bool   `json:"somar,omitempty"`   // palavra: soma todas as ocorrências em vez da primeira
 	Formula string `json:"formula,omitempty"` // origem calculo
 	NoTotal bool   `json:"noTotal"`           // entra na soma do Total
+	Formato string `json:"formato,omitempty"` // moeda (padrão) | percentual: só para cálculo; o resultado é uma fração mostrada em %
 }
 
 const maxContas = 12
@@ -106,6 +107,12 @@ func normalizarContas(in []Conta) []Conta {
 		}
 		if c.Origem != "calculo" {
 			c.Formula = ""
+		}
+		// Percentual não se soma a reais: fica fora do Total.
+		if c.Origem != "calculo" || c.Formato != "percentual" {
+			c.Formato = ""
+		} else {
+			c.NoTotal = false
 		}
 		if c.Origem == "palavra" && c.Palavra == "" {
 			continue

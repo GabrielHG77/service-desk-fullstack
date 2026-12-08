@@ -118,3 +118,36 @@ func TestContasPontaAPonta(t *testing.T) {
 		t.Errorf("gráficos não enxergam a conta: %+v", c.Pedidos)
 	}
 }
+
+func TestContaPercentual(t *testing.T) {
+	raiz, planilha := arvore(t)
+	regras := RegrasPadrao()
+	regras.Contas = normalizarContas([]Conta{
+		{Rotulo: "II sobre CIF", Origem: "calculo", Formula: "ii/cif", Formato: "percentual", NoTotal: true},
+	})
+	if regras.Contas[0].NoTotal {
+		t.Fatalf("percentual não pode entrar no Total: %+v", regras.Contas[0])
+	}
+	if _, err := Consolidar(OpcoesConsolidar{Raiz: raiz, Planilha: planilha, Meses: []string{"2026-08"}, Regras: regras}); err != nil {
+		t.Fatal(err)
+	}
+	aba, err := LerAba(planilha, "SEA", regras)
+	if err != nil {
+		t.Fatal(err)
+	}
+	col := layouts["SEA"].pct + 1
+	if len(aba.Percentuais) != 2 || aba.Percentuais[1] != col {
+		t.Fatalf("percentuais = %v", aba.Percentuais)
+	}
+	for _, l := range aba.Linhas {
+		if l.Total && l.NRef == "B26TESTE01" {
+			if !perto(numCru(l.V[col-1]), numCru(l.V[11])/numCru(l.V[10])) {
+				t.Errorf("fração = %q", l.V[col-1])
+			}
+		}
+	}
+	c, _ := LerConsolidado(planilha, regras)
+	if _, ok := c.Pedidos[0].Comp["c1"]; ok {
+		t.Errorf("percentual entrou na composição em R$")
+	}
+}

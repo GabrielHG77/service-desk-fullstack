@@ -21,11 +21,12 @@ type LinhaAba struct {
 }
 
 type Aba struct {
-	Modal      string     `json:"modal"`
-	Cabecalho  []string   `json:"cabecalho"`
-	Calculadas []int      `json:"calculadas"` // colunas 1-based que o app calcula e não deixa editar
-	Linhas     []LinhaAba `json:"linhas"`
-	Aviso      string     `json:"aviso,omitempty"`
+	Modal       string     `json:"modal"`
+	Cabecalho   []string   `json:"cabecalho"`
+	Calculadas  []int      `json:"calculadas"`  // colunas 1-based que o app calcula e não deixa editar
+	Percentuais []int      `json:"percentuais"` // colunas mostradas em % (o Percentual e as contas de formato percentual)
+	Linhas      []LinhaAba `json:"linhas"`
+	Aviso       string     `json:"aviso,omitempty"`
 }
 
 func modalValido(m string) bool { return m == "AIR" || m == "SEA" }
@@ -39,9 +40,13 @@ func LerAba(caminho, modal string, regras Regras) (*Aba, error) {
 	}
 	L := layouts[modal]
 	out := &Aba{Modal: modal, Cabecalho: cabecalhosDe(modal, regras.Contas), Calculadas: []int{L.total, L.pct}, Linhas: []LinhaAba{}}
+	out.Percentuais = []int{L.pct}
 	for _, c := range regras.Contas {
 		if c.Origem == "calculo" {
 			out.Calculadas = append(out.Calculadas, ColunaConta(modal, c))
+			if c.Formato == "percentual" {
+				out.Percentuais = append(out.Percentuais, ColunaConta(modal, c))
+			}
 		}
 	}
 	st, err := os.Stat(caminho)

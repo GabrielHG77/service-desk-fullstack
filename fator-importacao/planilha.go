@@ -295,6 +295,10 @@ func (p *Planilha) GarantirContas(regras Regras, removidas []Conta) error {
 			if err := p.f.SetCellFormula(modal, cel(L.total, n), regras.FormulaTotal(modal, n)); err != nil {
 				return err
 			}
+			if err := p.f.SetCellFormula(modal, cel(L.pct, n),
+				fmt.Sprintf(`IF(%s%d=0,"",%s%d/%s%d)`, colNome(11), n, colNome(L.total), n, colNome(11), n)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

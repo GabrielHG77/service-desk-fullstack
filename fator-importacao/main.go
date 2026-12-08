@@ -440,6 +440,22 @@ func handler() http.Handler {
 		}
 		escreverJSON(w, http.StatusOK, estado())
 	})
+	// Excluir linha ou pedido, acrescentar item, criar pedido à mão.
+	mux.HandleFunc("POST /api/linha", func(w http.ResponseWriter, r *http.Request) {
+		var body AlteraLinhas
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			erroJSON(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		c := lerConfig()
+		if err := AlterarLinhas(c.Planilha, body, c.Regras()); err != nil {
+			erroJSON(w, http.StatusConflict, err.Error())
+			return
+		}
+		escreverJSON(w, http.StatusOK, map[string]string{})
+	})
 	mux.HandleFunc("POST /api/ordem", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Modal string `json:"modal"`

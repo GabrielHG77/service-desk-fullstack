@@ -154,6 +154,14 @@ input:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
 .comp em{font-style:normal;font-size:11px;color:var(--sub);margin-left:6px}
 .comp .num{text-align:right}
 .rolagem{overflow-x:auto}
+.rolagem.alta{max-height:68vh;overflow:auto}.rolagem.alta thead th{position:sticky;top:0;background:var(--card);z-index:1}
+.abas{display:inline-flex;background:var(--card2);border-radius:10px;padding:3px;gap:2px}
+.abas button{border:0;background:none;padding:6px 14px;border-radius:8px;font:inherit;cursor:pointer;color:var(--sub)}
+.abas button[aria-pressed=true]{background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
+.barra-toda{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px 16px}.barra-toda input[type=text]{max-width:300px}
+td.acao{white-space:nowrap;padding:0 8px}
+.rowbtn{border:1px solid var(--line);background:var(--card2);color:inherit;border-radius:6px;font:inherit;font-size:12px;padding:2px 8px;cursor:pointer}
+.rowbtn.perigo:hover{border-color:var(--ruim);color:var(--ruim)}
 .rg-faixa{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;padding:14px 20px}
 .rg-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
 .cl{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--line)}
@@ -974,6 +982,9 @@ function carregarPlanilha() {
     })
 }
 
+let visaoPl = 'pedido', modalTodaPl = 'SEA', buscaPl = '', soTotaisPl = false, paginaPl = 0
+const POR_PAGINA = 120
+
 function viewPlanilha() {
   const sec = $('<section></section>')
   if (!planilha || !abasPl.SEA) {
@@ -981,6 +992,10 @@ function viewPlanilha() {
     sec.append($(erroPl ? `<div class="card erro">${esc(erroPl)}</div>` : '<div class="card"><p class="vazio">Lendo a planilha…</p></div>'))
     return sec
   }
+  const seg = $(`<div class="abas" style="margin-bottom:16px"><button data-v="pedido" aria-pressed="${visaoPl === 'pedido'}">Por pedido</button><button data-v="toda" aria-pressed="${visaoPl === 'toda'}">Planilha toda</button></div>`)
+  seg.querySelectorAll('button').forEach((b) => { b.onclick = () => { visaoPl = b.dataset.v; render() } })
+  sec.append(seg)
+  if (visaoPl === 'toda') { sec.append(viewPlanilhaToda()); return sec }
   const ps = planilha.pedidos || []
   if (!ps.length) {
     sec.append($(`<div class="card"><p class="vazio">${esc(planilha.aviso || 'A planilha ainda não tem pedidos consolidados.')}</p></div>`))
@@ -998,6 +1013,42 @@ function viewPlanilha() {
   grade.append(dir)
   sec.append(grade)
   return sec
+}
+
+// A planilha inteira, uma aba por vez: ver tudo, digitar nas células, excluir linhas e criar pedido à mão.
+function viewPlanilhaToda() {
+  const a = abasPl[modalTodaPl]
+  const box = $('<div></div>')
+  const q = buscaPl.trim().toLowerCase()
+  const todas = a.linhas.filter((l) => (!soTotaisPl || l.total) && (!q || l.v.join(' ').toLowerCase().includes(q)))
+  const paginas = Math.max(1, Math.ceil(todas.length / POR_PAGINA))
+  paginaPl = Math.min(paginaPl, paginas - 1)
+  const fatia = todas.slice(paginaPl * POR_PAGINA, (paginaPl + 1) * POR_PAGINA)
+  const nTot = (m) => abasPl[m].linhas.filter((l) => l.total).length
+  const barra = $(`<div class="card barra-toda">
+    <div class="abas">${['AIR', 'SEA'].map((m) => `<button data-m="${m}" aria-pressed="${m === modalTodaPl}">${m} · ${nTot(m)} pedido${nTot(m) === 1 ? '' : 's'}</button>`).join('')}</div>
+    <input type="text" id="busca-pl" placeholder="Buscar em qualquer coluna…" value="${esc(buscaPl)}">
+    <label class="mes"><input type="checkbox" id="so-tot" ${soTotaisPl ? 'checked' : ''}> só linhas de total</label>
+    <span class="dim" style="font-size:12px;flex:1;text-align:right">${todas.length} linha${todas.length === 1 ? '' : 's'}${paginas > 1 ? ` · página ${paginaPl + 1} de ${paginas}` : ''}</span>
+    <button class="btn" id="b-novo-ped">+ Novo pedido</button></div>`)
+  barra.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { modalTodaPl = b.dataset.m; paginaPl = 0; render() } })
+  barra.querySelector('#busca-pl').onchange = (ev) => { buscaPl = ev.target.value; paginaPl = 0; render() }
+  barra.querySelector('#so-tot').onchange = (ev) => { soTotaisPl = ev.target.checked; paginaPl = 0; render() }
+  barra.querySelector('#b-novo-ped').onclick = async () => {
+    const nref = (prompt('N/Ref. do pedido novo na aba ' + modalTodaPl + ':') || '').trim()
+    if (!nref) return
+    try { await api('/api/linha', { modal: modalTodaPl, op: 'novo-pedido', nref }); buscaPl = nref; await carregarPlanilha() } catch (e) { alert(e.message) }
+  }
+  box.append(barra)
+  if (a.aviso && !a.linhas.length) box.append($(`<div class="card" style="margin-top:12px"><p class="vazio">${esc(a.aviso)}</p></div>`))
+  else if (!fatia.length) box.append($('<div class="card" style="margin-top:12px"><p class="vazio">Nada encontrado com esse filtro.</p></div>'))
+  else { const w = $('<div style="margin-top:12px"></div>'); w.append(tabelaLinhas(modalTodaPl, fatia, true)); box.append(w) }
+  if (paginas > 1) {
+    const pg = $(`<div class="barra-toda" style="margin-top:12px;justify-content:center"><button class="btn ghost" data-p="-1" ${paginaPl === 0 ? 'disabled' : ''}>← Anterior</button><button class="btn ghost" data-p="1" ${paginaPl >= paginas - 1 ? 'disabled' : ''}>Próxima →</button></div>`)
+    pg.querySelectorAll('button').forEach((b) => { b.onclick = () => { paginaPl += Number(b.dataset.p); render() } })
+    box.append(pg)
+  }
+  return box
 }
 
 function arvorePl(ps) {
@@ -1093,9 +1144,11 @@ function composicaoPl(lista) {
   return box
 }
 
-function tabelaPl(modal, nref) {
+function tabelaPl(modal, nref) { return tabelaLinhas(modal, abasPl[modal].linhas.filter((l) => l.nref === nref), false) }
+
+// A tabela editável. `alta` = a planilha toda: cabeçalho fixo e rolagem própria.
+function tabelaLinhas(modal, linhas, alta) {
   const a = abasPl[modal]
-  const linhas = a.linhas.filter((l) => l.nref === nref)
   const calc = new Set(a.calculadas)
   const pcts = new Set(a.percentuais || [a.calculadas[1]])
   const outrosCol = a.calculadas[0] - 1
@@ -1111,9 +1164,12 @@ function tabelaPl(modal, nref) {
   const n = a.cabecalho.length
   let ordem = ((estado.cfg || {}).ordem || {})[modal] || []
   if (ordem.length !== n || new Set(ordem).size !== n || ordem.some((c) => c < 1 || c > n)) ordem = Array.from({ length: n }, (_, i) => i + 1)
-  const el = $(`<div class="card"><div class="rolagem"><table class="edit">
-    <thead><tr>${ordem.map((c, p) => `<th>${p > 0 ? `<button class="mv" data-mv="${p}" data-d="-1" title="Mover para a esquerda">◀</button>` : ''}${esc(a.cabecalho[c - 1])}${p < n - 1 ? `<button class="mv" data-mv="${p}" data-d="1" title="Mover para a direita">▶</button>` : ''}</th>`).join('')}</tr></thead>
-    <tbody>${linhas.map((l) => `<tr class="${l.total ? 'tot' : ''}">${ordem.map((c) => celula(l, c, l.v[c - 1])).join('')}</tr>`).join('')}</tbody>
+  const acoes = (l) => l.total
+    ? `<td class="acao"><button class="rowbtn" data-op="novo-item" title="Acrescenta um item a este pedido">+ item</button> <button class="rowbtn perigo" data-op="excluir-pedido" title="Tira o pedido todo da planilha">Excluir pedido</button></td>`
+    : `<td class="acao"><button class="rowbtn perigo" data-op="excluir-linha" title="Exclui esta linha">🗑</button></td>`
+  const el = $(`<div class="card"><div class="rolagem ${alta ? 'alta' : ''}"><table class="edit">
+    <thead><tr>${ordem.map((c, p) => `<th>${p > 0 ? `<button class="mv" data-mv="${p}" data-d="-1" title="Mover para a esquerda">◀</button>` : ''}${esc(a.cabecalho[c - 1])}${p < n - 1 ? `<button class="mv" data-mv="${p}" data-d="1" title="Mover para a direita">▶</button>` : ''}</th>`).join('')}<th></th></tr></thead>
+    <tbody>${linhas.map((l) => `<tr class="${l.total ? 'tot' : ''}" data-linha="${l.linha}" data-nref="${esc(l.nref)}">${ordem.map((c) => celula(l, c, l.v[c - 1])).join('')}${acoes(l)}</tr>`).join('')}</tbody>
     </table></div>
     <p class="nota">As setas ◀ ▶ no cabeçalho mudam só a ordem em que as colunas aparecem aqui; no arquivo .xlsx elas ficam onde estão. A coluna amarela (Outros) é o campo manual. Total e Percentual são calculados e acompanham o que você digitar. Cada alteração guarda uma cópia da planilha em .bak.xlsx. Se mudar o valor de um item, ajuste também a linha de total do pedido (a última, em destaque).</p></div>`)
   el.querySelectorAll('button.mv').forEach((b) => {
@@ -1122,6 +1178,10 @@ function tabelaPl(modal, nref) {
       ;[nova[p], nova[q]] = [nova[q], nova[p]]
       try { estado = await api('/api/ordem', { modal, ordem: nova }); render() } catch (e) { alert(e.message) }
     }
+  })
+  el.querySelectorAll('button.rowbtn').forEach((b) => {
+    const tr = b.closest('tr')
+    b.onclick = () => acaoLinha(b.dataset.op, modal, Number(tr.dataset.linha), tr.dataset.nref)
   })
   el.querySelectorAll('input.cel').forEach((inp) => {
     inp.onfocus = () => inp.select()
@@ -1132,6 +1192,18 @@ function tabelaPl(modal, nref) {
     inp.onchange = () => salvarCel(inp)
   })
   return el
+}
+
+async function acaoLinha(op, modal, linha, nref) {
+  const aviso = {
+    'excluir-linha': 'Excluir esta linha da planilha? Fica uma cópia em .bak.xlsx.',
+    'excluir-pedido': 'Excluir o pedido ' + nref + ' inteiro (itens e total)? Se a pasta dele ainda existir, a próxima consolidação grava o pedido de novo. Fica uma cópia em .bak.xlsx.',
+  }[op]
+  if (aviso && !confirm(aviso)) return
+  try {
+    await api('/api/linha', { modal, op, linha, nref })
+    await carregarPlanilha()
+  } catch (e) { alert(e.message) }
 }
 
 async function salvarCel(inp) {

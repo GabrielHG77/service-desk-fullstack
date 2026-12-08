@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -205,4 +206,105 @@ func EditarCelula(caminho string, e EditaCelula, regras Regras) error {
 		return err
 	}
 	return p.SalvarPlanilha(caminho)
+}
+
+// AlteraLinhas é uma mudança de estrutura feita na tela: excluir uma linha de material, excluir um pedido inteiro,
+// acrescentar um item a um pedido ou criar um pedido novo à mão.
+type AlteraLinhas struct {
+	Modal string `json:"modal"`
+	Op    string `json:"op"` // excluir-linha | excluir-pedido | novo-item | novo-pedido
+	Linha int    `json:"linha"`
+	NRef  string `json:"nref"`
+}
+
+// AlterarLinhas aplica a mudança e refaz as fórmulas das linhas de total, porque excluir ou inserir linha desloca o
+// número da linha que cada fórmula cita. Antes de gravar, SalvarPlanilha guarda o .bak.xlsx.
+func AlterarLinhas(caminho string, a AlteraLinhas, regras Regras) error {
+	if !modalValido(a.Modal) {
+		return fmt.Errorf("modal desconhecido: %q", a.Modal)
+	}
+	a.NRef = strings.TrimSpace(a.NRef)
+	if a.NRef == "" || len(a.NRef) > 60 || strings.ContainsAny(a.NRef, "\r\n\t") {
+		return errors.New("informe a N/Ref. do pedido")
+	}
+	if st, err := os.Stat(caminho); err != nil || st.Size() == 0 {
+		return errors.New("a planilha não existe ou está vazia")
+	}
+	p, err := AbrirPlanilha(caminho)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+
+	texto := func(col int) string {
+		v, _ := p.f.GetCellValue(a.Modal, cel(col, a.Linha))
+		return strings.TrimSpace(v)
+	}
+	confere := func() error {
+		if a.Linha < 2 || texto(1) != a.NRef {
+			return errors.New("a planilha mudou desde que a tela abriu; atualize e tente de novo")
+		}
+		return nil
+	}
+	switch a.Op {
+	case "excluir-linha":
+		if err := confere(); err != nil {
+			return err
+		}
+		if texto(8) == "" {
+			return errors.New("essa é a linha de total do pedido; use \"Excluir pedido\" para tirar o pedido todo")
+		}
+		if err := p.f.RemoveRow(a.Modal, a.Linha); err != nil {
+			return err
+		}
+	case "excluir-pedido":
+		if !p.NRefsExistentes(a.Modal)[a.NRef] {
+			return errors.New("pedido não encontrado na planilha")
+		}
+		p.RemoverNRefs(a.Modal, map[string]bool{a.NRef: true})
+	case "novo-item":
+		if err := confere(); err != nil {
+			return err
+		}
+		if texto(7) == "" || texto(8) != "" {
+			return errors.New("o item novo entra antes da linha de total do pedido")
+		}
+		if err := p.f.InsertRows(a.Modal, a.Linha, 1); err != nil {
+			return err
+		}
+		p.f.SetCellStr(a.Modal, cel(1, a.Linha), a.NRef)
+		p.f.SetCellStr(a.Modal, cel(4, a.Linha), texto4(p, a.Modal, a.Linha+1)) // Ref. Cliente do pedido; a linha de total desceu uma
+		p.f.SetCellStr(a.Modal, cel(8, a.Linha), "(novo item)")
+		if d, err := p.f.GetCellValue(a.Modal, cel(2, a.Linha-1), excelize.Options{RawCellValue: true}); err == nil && d != "" && texto1(p, a.Modal, a.Linha-1) == a.NRef {
+			if f, err := strconv.ParseFloat(d, 64); err == nil {
+				p.f.SetCellValue(a.Modal, cel(2, a.Linha), f)
+				p.f.SetCellStyle(a.Modal, cel(2, a.Linha), cel(2, a.Linha), p.estData)
+			}
+		}
+	case "novo-pedido":
+		if p.NRefsExistentes(a.Modal)[a.NRef] {
+			return errors.New("já existe um pedido com essa N/Ref. nessa aba")
+		}
+		ped := &Pedido{Alvo: Alvo{Modal: a.Modal, NRef: a.NRef},
+			Itens: []Item{{Descricao: "(novo item)", Data: time.Now(), TemData: true}}}
+		if err := p.GravarPedido(ped, regras); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("operação desconhecida: %q", a.Op)
+	}
+	if err := p.GarantirContas(regras, nil); err != nil {
+		return err
+	}
+	return p.SalvarPlanilha(caminho)
+}
+
+func texto4(p *Planilha, modal string, linha int) string {
+	v, _ := p.f.GetCellValue(modal, cel(4, linha))
+	return v
+}
+
+func texto1(p *Planilha, modal string, linha int) string {
+	v, _ := p.f.GetCellValue(modal, cel(1, linha))
+	return strings.TrimSpace(v)
 }

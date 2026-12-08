@@ -2,6 +2,8 @@ package main
 
 import (
 	"testing"
+
+	"github.com/xuri/excelize/v2"
 )
 
 func TestFormulaDeConta(t *testing.T) {
@@ -149,5 +151,92 @@ func TestContaPercentual(t *testing.T) {
 	c, _ := LerConsolidado(planilha, regras)
 	if _, ok := c.Pedidos[0].Comp["c1"]; ok {
 		t.Errorf("percentual entrou na composição em R$")
+	}
+}
+
+func TestAlterarLinhas(t *testing.T) {
+	raiz, planilha := arvore(t)
+	regras := RegrasPadrao()
+	if _, err := Consolidar(OpcoesConsolidar{Raiz: raiz, Planilha: planilha, Meses: []string{"2026-08"}, Regras: regras}); err != nil {
+		t.Fatal(err)
+	}
+	L := layouts["SEA"]
+	ler := func() *Aba {
+		a, err := LerAba(planilha, "SEA", regras)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	total := func(a *Aba, nref string) (LinhaAba, int) {
+		itens := 0
+		var tot LinhaAba
+		for _, l := range a.Linhas {
+			if l.NRef == nref && l.Total {
+				tot = l
+			} else if l.NRef == nref {
+				itens++
+			}
+		}
+		return tot, itens
+	}
+	antes := ler()
+	tot, itens := total(antes, "B26TESTE01")
+	totalAntes := numCru(tot.V[L.total-1])
+
+	// Item novo entra antes do total e não muda o Total do pedido.
+	if err := AlterarLinhas(planilha, AlteraLinhas{Modal: "SEA", Op: "novo-item", Linha: tot.Linha, NRef: "B26TESTE01"}, regras); err != nil {
+		t.Fatal(err)
+	}
+	a := ler()
+	tot2, itens2 := total(a, "B26TESTE01")
+	if itens2 != itens+1 || tot2.Linha != tot.Linha+1 || !perto(numCru(tot2.V[L.total-1]), totalAntes) {
+		t.Fatalf("novo item: itens %d→%d, linha %d→%d, total %v→%v", itens, itens2, tot.Linha, tot2.Linha, totalAntes, tot2.V[L.total-1])
+	}
+	f, err := excelize.OpenFile(planilha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.GetCellFormula("SEA", cel(L.total, tot2.Linha)); got != regras.FormulaTotal("SEA", tot2.Linha) {
+		t.Errorf("fórmula do total depois de inserir: %q", got)
+	}
+	f.Close()
+	// Excluir a linha do item novo volta ao que era; a linha de total não se exclui sozinha.
+	if err := AlterarLinhas(planilha, AlteraLinhas{Modal: "SEA", Op: "excluir-linha", Linha: tot2.Linha, NRef: "B26TESTE01"}, regras); err == nil {
+		t.Errorf("excluiu a linha de total")
+	}
+	if err := AlterarLinhas(planilha, AlteraLinhas{Modal: "SEA", Op: "excluir-linha", Linha: tot.Linha, NRef: "B26TESTE01"}, regras); err != nil {
+		t.Fatal(err)
+	}
+	a = ler()
+	if tot3, itens3 := total(a, "B26TESTE01"); itens3 != itens || !perto(numCru(tot3.V[L.total-1]), totalAntes) {
+		t.Fatalf("depois de excluir: itens %d, total %v", itens3, tot3.V[L.total-1])
+	}
+	// Pedido novo à mão: duplicado é recusado; depois digitar CIF e Outros entra na conta.
+	nv := AlteraLinhas{Modal: "SEA", Op: "novo-pedido", NRef: "MANUAL01"}
+	if err := AlterarLinhas(planilha, nv, regras); err != nil {
+		t.Fatal(err)
+	}
+	if err := AlterarLinhas(planilha, nv, regras); err == nil {
+		t.Errorf("aceitou N/Ref. repetida")
+	}
+	a = ler()
+	tm, _ := total(a, "MANUAL01")
+	if tm.Linha == 0 {
+		t.Fatalf("pedido manual sem linha de total")
+	}
+	if err := EditarCelula(planilha, EditaCelula{Modal: "SEA", Linha: tm.Linha, Col: L.outros, NRef: "MANUAL01", Valor: "10,00"}, regras); err != nil {
+		t.Fatal(err)
+	}
+	// Excluir o pedido inteiro; o outro pedido continua com o mesmo total (as fórmulas acompanharam as linhas).
+	if err := AlterarLinhas(planilha, AlteraLinhas{Modal: "SEA", Op: "excluir-pedido", NRef: "MANUAL01"}, regras); err != nil {
+		t.Fatal(err)
+	}
+	a = ler()
+	if tm, _ := total(a, "MANUAL01"); tm.Linha != 0 {
+		t.Errorf("pedido não foi excluído")
+	}
+	if tot4, _ := total(a, "B26TESTE01"); !perto(numCru(tot4.V[L.total-1]), totalAntes) {
+		t.Errorf("total do pedido mudou: %v", tot4.V[L.total-1])
 	}
 }

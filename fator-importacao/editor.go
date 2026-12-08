@@ -38,7 +38,12 @@ func LerAba(caminho, modal string, regras Regras) (*Aba, error) {
 		return nil, fmt.Errorf("modal desconhecido: %q", modal)
 	}
 	L := layouts[modal]
-	out := &Aba{Modal: modal, Cabecalho: cabecalhos[modal], Calculadas: []int{L.total, L.pct}, Linhas: []LinhaAba{}}
+	out := &Aba{Modal: modal, Cabecalho: cabecalhosDe(modal, regras.Contas), Calculadas: []int{L.total, L.pct}, Linhas: []LinhaAba{}}
+	for _, c := range regras.Contas {
+		if c.Origem == "calculo" {
+			out.Calculadas = append(out.Calculadas, ColunaConta(modal, c))
+		}
+	}
 	st, err := os.Stat(caminho)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -64,7 +69,7 @@ func LerAba(caminho, modal string, regras Regras) (*Aba, error) {
 	if err != nil {
 		return nil, err
 	}
-	cols := regras.ColunasDe(modal)
+	cols := regras.ColunasFixas(modal)
 	n := len(out.Cabecalho)
 	for i, l := range linhas {
 		if i == 0 {
@@ -86,6 +91,16 @@ func LerAba(caminho, modal string, regras Regras) (*Aba, error) {
 			var soma float64
 			for _, c := range cols {
 				soma += numCru(v[c-1])
+			}
+			vc := regras.ValoresContas(modal, func(c int) float64 { return numCru(v[c-1]) })
+			for _, ct := range regras.Contas {
+				col := ColunaConta(modal, ct)
+				if ct.Origem == "calculo" {
+					v[col-1] = strconv.FormatFloat(vc[ct.Chave], 'f', -1, 64)
+				}
+				if ct.NoTotal {
+					soma += vc[ct.Chave]
+				}
 			}
 			v[L.total-1] = strconv.FormatFloat(soma, 'f', -1, 64)
 			if cif := numCru(v[10]); cif > 0 {
@@ -115,12 +130,17 @@ var colunasTexto = map[int]bool{3: true, 4: true, 5: true, 6: true, 7: true, 8: 
 // EditarCelula grava um valor digitado na tela. Não mexe em N/Ref. (é a chave
 // que impede regravação) nem em Total/Percentual (são fórmulas). Antes de
 // sobrescrever, SalvarPlanilha guarda o .bak.xlsx.
-func EditarCelula(caminho string, e EditaCelula) error {
+func EditarCelula(caminho string, e EditaCelula, regras Regras) error {
 	if !modalValido(e.Modal) {
 		return fmt.Errorf("modal desconhecido: %q", e.Modal)
 	}
 	L := layouts[e.Modal]
-	n := len(cabecalhos[e.Modal])
+	n := len(cabecalhosDe(e.Modal, regras.Contas))
+	for _, ct := range regras.Contas {
+		if ct.Origem == "calculo" && e.Col == ColunaConta(e.Modal, ct) {
+			return errors.New("essa coluna é calculada por fórmula; mude a fórmula na aba Regras de cálculo")
+		}
+	}
 	switch {
 	case e.Linha < 2:
 		return errors.New("linha inválida")

@@ -30,6 +30,8 @@ type Faixa struct {
 type Regras struct {
 	Faixa Faixa    `json:"faixa"`
 	Custo []string `json:"custo"` // chaves de Componentes que entram no Total
+	// Contas são as colunas extras criadas pela analista (contas.go). Vêm da configuração, não do /api/regras.
+	Contas []Conta `json:"contas,omitempty"`
 }
 
 // RegrasPadrao é o que o levantamento define: faixa de 24% a 30% e todos os
@@ -55,7 +57,7 @@ func ehComponente(chave string) bool {
 // para uma configuração editada à mão não derrubar o app.
 func (r Regras) Normalizar() Regras {
 	p := RegrasPadrao()
-	out := Regras{Faixa: r.Faixa}
+	out := Regras{Faixa: r.Faixa, Contas: normalizarContas(r.Contas)}
 	for _, k := range r.Custo {
 		if ehComponente(k) && !out.Usa(k) {
 			out.Custo = append(out.Custo, k)
@@ -111,9 +113,20 @@ func (r Regras) Imposto(s Somas) float64 {
 	return t
 }
 
-// ColunasDe devolve as colunas da planilha, 1-based, que a fórmula do Total
-// precisa somar neste modal. Marinha mercante não existe no aéreo.
+// ColunasDe devolve as colunas que a fórmula do Total soma: as fixas e as contas extras marcadas.
 func (r Regras) ColunasDe(modal string) []int {
+	out := r.ColunasFixas(modal)
+	for _, c := range r.Contas {
+		if c.NoTotal {
+			out = append(out, ColunaConta(modal, c))
+		}
+	}
+	return out
+}
+
+// ColunasFixas devolve as colunas do layout, 1-based, que o Total soma neste modal.
+// Marinha mercante não existe no aéreo.
+func (r Regras) ColunasFixas(modal string) []int {
 	L := layouts[modal]
 	coluna := map[string]int{
 		"ii": 12, "siscomex": 13,

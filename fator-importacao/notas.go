@@ -36,6 +36,8 @@ type Custos struct {
 	Rodoviario  float64 `json:"rodoviario"`
 	FreteIntl   float64 `json:"freteIntl"`
 	Origem      float64 `json:"origem"`
+	// Extras: valor de cada conta "palavra" (contas.go), por chave.
+	Extras map[string]float64 `json:"extras,omitempty"`
 }
 
 func (c *Custos) soma(o Custos) {
@@ -45,6 +47,12 @@ func (c *Custos) soma(o Custos) {
 	c.Rodoviario += o.Rodoviario
 	c.FreteIntl += o.FreteIntl
 	c.Origem += o.Origem
+	for k, v := range o.Extras {
+		if c.Extras == nil {
+			c.Extras = map[string]float64{}
+		}
+		c.Extras[k] += v
+	}
 }
 
 // Logistico é o custo sem II e sem Tx. Siscomex: a parcela sobre a qual uma
@@ -178,7 +186,7 @@ type ResultadoPDF struct {
 	Falhas    []FalhaPDF `json:"falhas"`
 }
 
-func CustosDoPedido(dir string) (ResultadoPDF, error) {
+func CustosDoPedido(dir string, contas []Conta) (ResultadoPDF, error) {
 	entradas, err := os.ReadDir(dir)
 	if err != nil {
 		return ResultadoPDF{}, err
@@ -204,6 +212,7 @@ func CustosDoPedido(dir string) (ResultadoPDF, error) {
 			res.Ignorados = append(res.Ignorados, n)
 			continue
 		}
+		c.Extras = ExtrasDoTexto(texto, contas)
 		res.Custos.soma(c)
 		res.Usados = append(res.Usados, UsoPDF{n, tipo})
 	}

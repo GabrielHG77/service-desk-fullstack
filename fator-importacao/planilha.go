@@ -233,6 +233,63 @@ func (p *Planilha) GravarPedido(ped *Pedido, regras Regras) error {
 		return err
 	}
 	p.f.SetCellStyle(modal, cPct, cPct, p.estPct)
+
+	// Contas extras: palavra grava o valor achado na nota, cálculo grava a fórmula, manual fica vazia.
+	for _, c := range regras.Contas {
+		col := ColunaConta(modal, c)
+		switch c.Origem {
+		case "palavra":
+			p.moeda(modal, col, n, ped.Custos.Extras[c.Chave])
+		case "calculo":
+			if err := p.f.SetCellFormula(modal, cel(col, n), regras.FormulaConta(modal, c, n)); err != nil {
+				return err
+			}
+			p.f.SetCellStyle(modal, cel(col, n), cel(col, n), p.estMoeda)
+		}
+	}
+	return nil
+}
+
+// GarantirContas põe a planilha de acordo com as contas extras: cabeçalho de cada uma, fórmula das contas de cálculo
+// e do Total nas linhas de total que já existem, e esvazia a coluna das contas removidas.
+func (p *Planilha) GarantirContas(regras Regras, removidas []Conta) error {
+	for _, modal := range []string{"AIR", "SEA"} {
+		linhas, err := p.f.GetRows(modal)
+		if err != nil {
+			return err
+		}
+		L := layouts[modal]
+		for _, c := range removidas {
+			col := ColunaConta(modal, c)
+			for i := range linhas {
+				p.f.SetCellValue(modal, cel(col, i+1), nil)
+			}
+		}
+		for _, c := range regras.Contas {
+			col := ColunaConta(modal, c)
+			p.f.SetCellStr(modal, cel(col, 1), c.Rotulo)
+			p.f.SetCellStyle(modal, cel(col, 1), cel(col, 1), p.estCabecalho)
+		}
+		for i, l := range linhas {
+			n := i + 1
+			if i == 0 || strings.TrimSpace(celDa(l, 1)) == "" || strings.TrimSpace(celDa(l, 7)) == "" || strings.TrimSpace(celDa(l, 8)) != "" {
+				continue // só linha de total
+			}
+			for _, c := range regras.Contas {
+				if c.Origem != "calculo" {
+					continue
+				}
+				col := ColunaConta(modal, c)
+				if err := p.f.SetCellFormula(modal, cel(col, n), regras.FormulaConta(modal, c, n)); err != nil {
+					return err
+				}
+				p.f.SetCellStyle(modal, cel(col, n), cel(col, n), p.estMoeda)
+			}
+			if err := p.f.SetCellFormula(modal, cel(L.total, n), regras.FormulaTotal(modal, n)); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -324,7 +381,7 @@ func LerConsolidado(caminho string, regras Regras) (*Consolidado, error) {
 			return nil, err
 		}
 		L := layouts[modal]
-		cols := regras.ColunasDe(modal)
+		cols := regras.ColunasFixas(modal)
 		meses, linhasPorNRef := map[string]string{}, map[string]int{}
 
 		// Primeira passada: a linha de total não tem data, então o mês vem das
@@ -372,6 +429,13 @@ func LerConsolidado(caminho string, regras Regras) (*Consolidado, error) {
 			}
 			for _, c := range cols {
 				p.Total += numCru(celDa(l, c))
+			}
+			vc := regras.ValoresContas(modal, func(c int) float64 { return numCru(celDa(l, c)) })
+			for _, ct := range regras.Contas {
+				p.Comp[ct.Chave] = vc[ct.Chave]
+				if ct.NoTotal {
+					p.Total += vc[ct.Chave]
+				}
 			}
 			if regras.Usa("ii") {
 				p.Imposto += numCru(celDa(l, 12))

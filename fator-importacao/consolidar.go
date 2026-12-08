@@ -144,7 +144,7 @@ func ProcessarPedido(a Alvo, r Regras) (*Pedido, error) {
 	if len(itens) == 0 {
 		return nil, fmt.Errorf("arquivo de materiais sem linhas com Descricao")
 	}
-	pdfs, err := CustosDoPedido(a.Dir)
+	pdfs, err := CustosDoPedido(a.Dir, r.Contas)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func ProcessarPedido(a Alvo, r Regras) (*Pedido, error) {
 
 	// Só os componentes escolhidos nas regras. PIS/COFINS/ICMS nunca entram:
 	// são recuperáveis e nem chegam a ser lidos do arquivo de materiais.
-	total := r.Total(s, pdfs.Custos)
+	total := r.Total(s, pdfs.Custos) + r.TotalExtras(a.Modal, s, pdfs.Custos)
 	logistico := total - r.Imposto(s)
 
 	p := &Pedido{
@@ -205,6 +205,11 @@ func Consolidar(o OpcoesConsolidar) (*Resultado, error) {
 		return nil, err
 	}
 	defer pl.Close()
+	if len(regras.Contas) > 0 {
+		if err := pl.GarantirContas(regras, nil); err != nil {
+			return nil, err
+		}
+	}
 
 	existentes := map[string]map[string]bool{
 		"AIR": pl.NRefsExistentes("AIR"),

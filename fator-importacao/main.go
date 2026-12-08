@@ -34,6 +34,9 @@ type Config struct {
 	Planilha string   `json:"planilha,omitempty"`
 	Faixa    *Faixa   `json:"faixa,omitempty"`
 	Custo    []string `json:"custo,omitempty"`
+	Contas   []Conta  `json:"contas,omitempty"` // colunas extras (contas.go)
+	// Ordem em que a aba Planilha mostra as colunas, por modal (números 1-based). Só a tela; o .xlsx não muda.
+	Ordem map[string][]int `json:"ordem,omitempty"`
 }
 
 // Regras devolve a faixa e os componentes escolhidos, caindo no padrão do
@@ -46,6 +49,7 @@ func (c Config) Regras() Regras {
 	if len(c.Custo) > 0 {
 		r.Custo = c.Custo
 	}
+	r.Contas = c.Contas
 	return r.Normalizar()
 }
 
@@ -397,6 +401,78 @@ func handler() http.Handler {
 		}
 		escreverJSON(w, http.StatusOK, estado())
 	})
+	// Contas extras: salva a lista e põe a planilha de acordo (cabeçalhos, fórmulas, colunas removidas).
+	mux.HandleFunc("POST /api/contas", func(w http.ResponseWriter, r *http.Request) {
+		var body []Conta
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			erroJSON(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		c := lerConfigBruta()
+		antes := c.Regras().Contas
+		novas := normalizarContas(body)
+		if len(novas) != len(body) {
+			erroJSON(w, http.StatusBadRequest, "alguma conta está incompleta ou com fórmula inválida (nome, palavra ou fórmula)")
+			return
+		}
+		var removidas []Conta
+		for _, a := range antes {
+			achou := false
+			for _, n := range novas {
+				achou = achou || n.Chave == a.Chave
+			}
+			if !achou {
+				removidas = append(removidas, a)
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		reg := c.Regras()
+		reg.Contas = novas
+		if err := aplicarContas(lerConfig().Planilha, reg, removidas); err != nil {
+			erroJSON(w, http.StatusConflict, err.Error())
+			return
+		}
+		c.Contas = novas
+		if err := gravarConfig(c); err != nil {
+			erroJSON(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		escreverJSON(w, http.StatusOK, estado())
+	})
+	mux.HandleFunc("POST /api/ordem", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Modal string `json:"modal"`
+			Ordem []int  `json:"ordem"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !modalValido(body.Modal) {
+			erroJSON(w, http.StatusBadRequest, "pedido inválido")
+			return
+		}
+		c := lerConfigBruta()
+		n := len(cabecalhosDe(body.Modal, c.Regras().Contas))
+		vistos := map[int]bool{}
+		for _, k := range body.Ordem {
+			if k < 1 || k > n || vistos[k] {
+				erroJSON(w, http.StatusBadRequest, "ordem inválida")
+				return
+			}
+			vistos[k] = true
+		}
+		if len(body.Ordem) != n {
+			erroJSON(w, http.StatusBadRequest, "ordem inválida")
+			return
+		}
+		if c.Ordem == nil {
+			c.Ordem = map[string][]int{}
+		}
+		c.Ordem[body.Modal] = body.Ordem
+		if err := gravarConfig(c); err != nil {
+			erroJSON(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		escreverJSON(w, http.StatusOK, estado())
+	})
 	// Tudo que já está na planilha, para os gráficos — não só a última execução.
 	mux.HandleFunc("GET /api/planilha", func(w http.ResponseWriter, r *http.Request) {
 		c := lerConfig()
@@ -424,7 +500,7 @@ func handler() http.Handler {
 			return
 		}
 		mu.Lock() // não pode brigar com uma consolidação em andamento
-		err := EditarCelula(lerConfig().Planilha, body)
+		err := EditarCelula(lerConfig().Planilha, body, lerConfig().Regras())
 		mu.Unlock()
 		if err != nil {
 			erroJSON(w, http.StatusBadRequest, err.Error())

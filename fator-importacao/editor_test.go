@@ -35,7 +35,7 @@ func TestEditarCelulaDaPlanilha(t *testing.T) {
 
 	// O que a analista digita em Outros entra no Total.
 	e := EditaCelula{Modal: "SEA", Linha: tot.Linha, Col: L.outros, NRef: "B26TESTE01", Valor: "1.000,50"}
-	if err := EditarCelula(planilha, e); err != nil {
+	if err := EditarCelula(planilha, e, regras); err != nil {
 		t.Fatal(err)
 	}
 	depois, _ := LerAba(planilha, "SEA", regras)
@@ -64,14 +64,14 @@ func TestEditarCelulaDaPlanilha(t *testing.T) {
 		"cabeçalho":           {Modal: "SEA", Linha: 1, Col: 3, NRef: "N/Ref.", Valor: "1"},
 	}
 	for nome, r := range recusas {
-		if err := EditarCelula(planilha, r); err == nil {
+		if err := EditarCelula(planilha, r, regras); err == nil {
 			t.Errorf("%s: devia recusar", nome)
 		}
 	}
 
 	// Limpar a célula volta Outros para vazio.
 	e.Valor = ""
-	if err := EditarCelula(planilha, e); err != nil {
+	if err := EditarCelula(planilha, e, regras); err != nil {
 		t.Fatal(err)
 	}
 	limpa, _ := LerAba(planilha, "SEA", regras)

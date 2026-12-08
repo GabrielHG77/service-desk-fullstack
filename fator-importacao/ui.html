@@ -129,6 +129,42 @@ input:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
 .regras dl{padding:4px 20px 20px}
 .regras dt{font-weight:500;margin-top:14px}
 .regras dd{color:var(--sub);margin-top:2px}
+.plgrid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:var(--gap);align-items:start}
+.plgrid>div{min-width:0}
+.tree{padding:8px;max-height:calc(100vh - 200px);overflow:auto;position:sticky;top:16px}
+.tn{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--radius-control);cursor:pointer;font-size:13px;margin-left:calc(var(--d)*16px)}
+.tn:hover{background:var(--card2)}
+.tn.sel{background:var(--primary-fraca);font-weight:600}
+.tn .seta{width:12px;color:var(--sub);font-size:10px;flex:none}
+.tn .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tn .n{margin-left:auto;color:var(--sub);font-size:var(--fs-small);font-variant-numeric:tabular-nums;flex:none}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--medium)}
+.dot.ok{background:var(--ok)} .dot.atencao{background:var(--atencao)} .dot.ruim{background:var(--ruim)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);overflow:hidden}
+.stat{background:var(--card);padding:14px 18px}
+.stat .k{font-size:var(--fs-small);color:var(--sub)}
+.stat .v{font-size:22px;font-weight:600;letter-spacing:-.02em}
+.comp{display:grid;grid-template-columns:190px minmax(0,1fr) 128px 56px;white-space:nowrap;gap:12px;align-items:center;min-height:34px;padding:0 20px}
+.comp .trk{height:10px;border-radius:5px;background:var(--card2);overflow:hidden}
+.comp .trk i{display:block;height:100%;border-radius:5px;background:var(--primary)}
+.comp .trk i.imp{background:var(--medium)}
+.comp .trk i.fora{opacity:.35}
+.comp em{font-style:normal;font-size:11px;color:var(--sub);margin-left:6px}
+.comp .num{text-align:right}
+.rolagem{overflow-x:auto}
+table.edit{border-collapse:collapse;width:max-content;min-width:100%}
+table.edit th{white-space:nowrap;padding:12px 8px 8px;border-bottom:1px solid var(--line)}
+table.edit td{height:38px;padding:0 2px;white-space:nowrap}
+table.edit td.ro{padding:0 8px;color:var(--sub)}
+table.edit td.ro.n{text-align:right;font-variant-numeric:tabular-nums}
+table.edit tr.tot td{background:var(--card2);font-weight:600}
+input.cel{width:112px;height:30px;padding:0 8px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--fg);font:var(--fs-body)/20px var(--font)}
+input.cel.n{text-align:right;font-variant-numeric:tabular-nums}
+input.cel:hover{border-color:var(--line)}
+input.cel:focus{background:var(--card);border-color:var(--primary)}
+input.cel.man{background:var(--primary-fraca)}
+.nota{font-size:13px;color:var(--sub);padding:12px 20px 16px}
+@media (max-width:1100px){.plgrid{grid-template-columns:1fr}.tree{position:static;max-height:320px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.comp{grid-template-columns:120px minmax(0,1fr) 120px 48px}}
 @media print{
   @page{size:A4 portrait;margin:14mm}
   /* No tema escuro o papel sairia com texto claro sobre branco. */
@@ -203,6 +239,7 @@ const errosDaUltima = () => (ultima && ultima.erros) || []
 async function carregar(preservarMarcados) {
   const antes = new Set(marcados)
   estado = await api('/api/estado')
+  planilha = null; abasPl = {}; erroPl = '' // a planilha pode ter mudado: relê quando abrir a aba
   // A última execução volta do disco: fechar e reabrir não perde o histórico.
   if (estado.ultima) {
     ultima = { ...estado.ultima.resultado, quando: estado.ultima.quando, texto: estado.ultima.texto, id: estado.ultima.id }
@@ -213,7 +250,7 @@ async function carregar(preservarMarcados) {
   render()
 }
 
-const VIEWS = { consolidar: viewConsolidar, graficos: viewGraficos, historico: viewHistorico, erros: viewErros, caminhos: viewCaminhos, regras: viewRegras }
+const VIEWS = { consolidar: viewConsolidar, graficos: viewGraficos, planilha: viewPlanilha, historico: viewHistorico, erros: viewErros, caminhos: viewCaminhos, regras: viewRegras }
 
 function render() {
   const raiz = estado.cfg.raiz || ''
@@ -224,6 +261,7 @@ function render() {
     ['consolidar', 'Consolidar', null],
     ['historico', 'Histórico', (estado.historico || []).length || null],
     ['graficos', 'Gráficos', null],
+    ['planilha', 'Planilha', null],
     ['erros', 'Pastas com erro', nErros ? { alerta: nErros } : null],
   ])
   menu('nav2', [['caminhos', 'Pastas e planilha', null], ['regras', 'Regras de cálculo', null]])
@@ -299,7 +337,7 @@ function frase() {
   return partes.join(' ')
 }
 
-const TITULOS = { consolidar:'Consolidar', graficos:'Gráficos', historico:'Histórico', erros:'Pastas com erro', caminhos:'Pastas e planilha', regras:'Regras de cálculo' }
+const TITULOS = { consolidar:'Consolidar', graficos:'Gráficos', planilha:'Planilha', historico:'Histórico', erros:'Pastas com erro', caminhos:'Pastas e planilha', regras:'Regras de cálculo' }
 
 function tituloEAcoes() {
   const n = novosMarcados()
@@ -710,6 +748,195 @@ function graficoComposicao(ps) {
     <p style="font-size:13px;color:var(--sub);padding:14px 20px 18px;border-top:1px solid var(--line)">
       A alíquota de imposto é parecida nos dois modais, então o fator cheio esconde a diferença entre eles. A parte logística é a que responde a decisão de compra.</p></div>`))
   return box
+}
+
+// ---- Planilha: Mês > Modal > Pedido, com gráficos e edição das células ----
+
+let abasPl = {}, carregandoPl = false, erroPl = '', selPl = null
+const abertosPl = new Set()
+const COL_TEXTO = new Set([2, 3, 4, 5, 6, 7, 8, 10])
+const fmtNum = (v, min, max) => {
+  if (v === '' || v == null) return ''
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toLocaleString('pt-BR', { minimumFractionDigits: min, maximumFractionDigits: max }) : String(v)
+}
+const brl2 = (n) => fmtNum(n, 2, 2)
+const mesDe = (p) => p.mes || 'sem data'
+
+function carregarPlanilha() {
+  carregandoPl = true
+  return Promise.all([api('/api/planilha'), api('/api/aba?modal=SEA'), api('/api/aba?modal=AIR')])
+    .then(([p, sea, air]) => { planilha = p; abasPl = { SEA: sea, AIR: air }; erroPl = '' })
+    .catch((e) => { planilha = null; abasPl = {}; erroPl = e.message })
+    .finally(() => {
+      carregandoPl = false
+      if (aba !== 'planilha') return
+      const y = window.scrollY
+      render()
+      window.scrollTo(0, y)
+    })
+}
+
+function viewPlanilha() {
+  const sec = $('<section></section>')
+  if (!planilha || !abasPl.SEA) {
+    if (!carregandoPl && !erroPl) carregarPlanilha()
+    sec.append($(erroPl ? `<div class="card erro">${esc(erroPl)}</div>` : '<div class="card"><p class="vazio">Lendo a planilha…</p></div>'))
+    return sec
+  }
+  const ps = planilha.pedidos || []
+  if (!ps.length) {
+    sec.append($(`<div class="card"><p class="vazio">${esc(planilha.aviso || 'A planilha ainda não tem pedidos consolidados.')}</p></div>`))
+    return sec
+  }
+  if (!selPl || !ps.some((p) => mesDe(p) === selPl.mes)) {
+    const m = [...new Set(ps.map(mesDe))].sort().reverse()[0]
+    selPl = { mes: m }
+    abertosPl.add('m:' + m)
+  }
+  const grade = $('<div class="plgrid"></div>')
+  grade.append(arvorePl(ps))
+  const dir = $('<div></div>')
+  dir.append(detalhePl(ps))
+  grade.append(dir)
+  sec.append(grade)
+  return sec
+}
+
+function arvorePl(ps) {
+  const nos = []
+  const meses = [...new Set(ps.map(mesDe))].sort().reverse()
+  for (const m of meses) {
+    const dm = ps.filter((p) => mesDe(p) === m)
+    nos.push({ k: 'm:' + m, d: 0, t: m, n: dm.length, sel: selPl.mes === m && !selPl.modal })
+    if (!abertosPl.has('m:' + m)) continue
+    for (const modal of ['AIR', 'SEA']) {
+      const dd = dm.filter((p) => p.modal === modal)
+      if (!dd.length) continue
+      const km = `m:${m}|${modal}`
+      nos.push({ k: km, d: 1, t: modal, n: dd.length, sel: selPl.mes === m && selPl.modal === modal && !selPl.nref })
+      if (!abertosPl.has(km)) continue
+      for (const p of [...dd].sort((a, b) => a.nref.localeCompare(b.nref))) {
+        nos.push({ k: `p:${m}|${modal}|${p.nref}`, d: 2, t: p.nref, n: pct(p.fator), nivel: nivel(p.fator), folha: true,
+          sel: selPl.mes === m && selPl.modal === modal && selPl.nref === p.nref })
+      }
+    }
+  }
+  const el = $(`<div class="card tree">${nos.map((n) => {
+    const seta = n.folha ? `<i class="dot ${n.nivel}"></i>` : `<span class="seta">${abertosPl.has(n.k) ? '▾' : '▸'}</span>`
+    return `<div class="tn ${n.sel ? 'sel' : ''}" style="--d:${n.d}" data-k="${esc(n.k)}">${seta}<span class="t">${esc(n.t)}</span><span class="n">${esc(n.n)}</span></div>`
+  }).join('')}</div>`)
+  el.onclick = (ev) => {
+    const no = ev.target.closest('.tn')
+    if (!no) return
+    const k = no.dataset.k
+    if (k.startsWith('p:')) {
+      const [mes, modal, nref] = k.slice(2).split('|')
+      selPl = { mes, modal, nref }
+    } else {
+      const [mes, modal] = k.slice(2).split('|')
+      selPl = { mes, modal: modal || null }
+      abertosPl.has(k) && no.classList.contains('sel') ? abertosPl.delete(k) : abertosPl.add(k)
+    }
+    render()
+  }
+  return el
+}
+
+function detalhePl(ps) {
+  const box = $('<div></div>')
+  const doMes = ps.filter((p) => mesDe(p) === selPl.mes)
+  const lista = selPl.nref ? doMes.filter((p) => p.modal === selPl.modal && p.nref === selPl.nref)
+    : selPl.modal ? doMes.filter((p) => p.modal === selPl.modal) : doMes
+  if (!lista.length) { box.append($('<div class="card"><p class="vazio">Nada selecionado.</p></div>')); return box }
+  const nome = selPl.nref ? `Pedido ${selPl.nref}` : selPl.modal ? `${selPl.modal} · ${selPl.mes}` : `Todos os modais · ${selPl.mes}`
+
+  const t = ponderado(lista)
+  const n = nivel(t.fator)
+  box.append($(`<div class="sechead"><h2>${esc(nome)}</h2>${selPl.nref ? `<span class="meta">${esc(lista[0].exportador || '')}</span>` : `<span class="meta">${lista.length} pedido${lista.length === 1 ? '' : 's'}</span>`}</div>`))
+  box.append($(`<div class="card stats">
+    <div class="stat"><div class="k">${selPl.nref ? 'Fator' : 'Fator ponderado'}</div><div class="v num val ${n}">${pct(t.fator)}</div></div>
+    <div class="stat"><div class="k">Fator logístico</div><div class="v num">${pct(t.logistico)}</div></div>
+    <div class="stat"><div class="k">Valor da carga</div><div class="v num">R$ ${brl0(t.cif)}</div></div>
+    <div class="stat"><div class="k">Custo total</div><div class="v num">R$ ${brl0(t.total)}</div></div></div>`))
+
+  const comp = composicaoPl(lista)
+  if (comp) { const w = $('<div style="margin-top:32px"></div>'); w.append(comp); box.append(w) }
+
+  if (selPl.nref) {
+    const w = $('<div style="margin-top:32px"></div>')
+    w.append($('<div class="sechead"><h2>Linhas na planilha</h2><span class="meta">clique numa célula para digitar um valor</span></div>'))
+    w.append(tabelaPl(selPl.modal, selPl.nref))
+    box.append(w)
+  } else if (lista.length > 1) {
+    const w = $('<div style="margin-top:32px"></div>')
+    w.append(banda([...lista].sort((a, b) => a.cif - b.cif), `Fator dos ${lista.length} pedidos`))
+    box.append(w)
+  }
+  return box
+}
+
+// De onde vem o custo, componente por componente, conforme as regras de cálculo.
+function composicaoPl(lista) {
+  const defs = [...(estado.componentes || []).map((c) => ({ k: c.chave, r: c.rotulo, imp: c.imposto })), { k: 'outros', r: 'Outros (manual)', imp: false }]
+  const usa = new Set(estado.regras.custo)
+  const cif = lista.reduce((a, p) => a + p.cif, 0)
+  const linhas = defs.map((d) => ({ ...d, v: lista.reduce((a, p) => a + ((p.comp || {})[d.k] || 0), 0), dentro: d.k === 'outros' || usa.has(d.k) })).filter((l) => l.v)
+  if (!linhas.length) return null
+  const max = Math.max(...linhas.map((l) => l.v))
+  const box = $('<div></div>')
+  box.append($(`<div class="sechead"><h2>De onde vem o custo</h2>
+    <span class="legend"><span><i style="background:var(--medium)"></i>imposto</span><span><i style="background:var(--primary)"></i>logística</span></span></div>`))
+  box.append($(`<div class="card" style="padding:8px 0 4px">${linhas.map((l) => `<div class="comp">
+      <span>${esc(l.r)}${l.dentro ? '' : '<em>fora da conta</em>'}</span>
+      <span class="trk"><i class="${l.imp ? 'imp' : ''} ${l.dentro ? '' : 'fora'}" style="width:${(l.v / max) * 100}%"></i></span>
+      <span class="num">R$ ${brl2(l.v)}</span><span class="num dim">${cif ? pct(l.v / cif) : ''}</span></div>`).join('')}
+    <p class="nota" style="padding-top:10px">Percentual sobre o valor da carga. “Fora da conta” aparece na planilha mas não entra no Total, conforme as regras de cálculo.</p></div>`))
+  return box
+}
+
+function tabelaPl(modal, nref) {
+  const a = abasPl[modal]
+  const linhas = a.linhas.filter((l) => l.nref === nref)
+  const calc = new Set(a.calculadas)
+  const pctCol = a.calculadas[1]
+  const outrosCol = a.calculadas[0] - 1
+  const celula = (l, c, v) => {
+    const numerica = !COL_TEXTO.has(c) && c !== 2
+    const txt = calc.has(c) ? (v === '' ? '' : c === pctCol ? pct(v) : brl2(v))
+      : c === 2 || COL_TEXTO.has(c) || c === 1 ? v : c === 9 ? fmtNum(v, 0, 3) : fmtNum(v, 2, 2)
+    const editavel = !calc.has(c) && c > 1 && c !== 7 && !(l.total && c === 8) && (l.total || c <= 13)
+    if (!editavel) return `<td class="ro ${numerica ? 'n' : ''}">${esc(txt)}</td>`
+    return `<td><input class="cel ${numerica ? 'n' : ''} ${c === outrosCol ? 'man' : ''}" value="${esc(txt)}" data-orig="${esc(txt)}"
+      data-modal="${modal}" data-linha="${l.linha}" data-col="${c}" data-nref="${esc(l.nref)}" aria-label="${esc(a.cabecalho[c - 1])}"></td>`
+  }
+  const el = $(`<div class="card"><div class="rolagem"><table class="edit">
+    <thead><tr>${a.cabecalho.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${linhas.map((l) => `<tr class="${l.total ? 'tot' : ''}">${l.v.map((v, i) => celula(l, i + 1, v)).join('')}</tr>`).join('')}</tbody>
+    </table></div>
+    <p class="nota">A coluna amarela (Outros) é o campo manual. Total e Percentual são calculados e acompanham o que você digitar. Cada alteração guarda uma cópia da planilha em .bak.xlsx. Se mudar o valor de um item, ajuste também a linha de total do pedido (a última, em destaque).</p></div>`)
+  el.querySelectorAll('input.cel').forEach((inp) => {
+    inp.onfocus = () => inp.select()
+    inp.onkeydown = (ev) => {
+      if (ev.key === 'Enter') inp.blur()
+      if (ev.key === 'Escape') { inp.value = inp.dataset.orig; inp.blur() }
+    }
+    inp.onchange = () => salvarCel(inp)
+  })
+  return el
+}
+
+async function salvarCel(inp) {
+  const d = inp.dataset
+  inp.disabled = true
+  try {
+    await api('/api/celula', { modal: d.modal, linha: Number(d.linha), col: Number(d.col), nref: d.nref, valor: inp.value })
+    await carregarPlanilha()
+  } catch (e) {
+    inp.disabled = false
+    inp.value = d.orig
+    alert(e.message)
+  }
 }
 
 async function executar(opts) {

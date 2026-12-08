@@ -280,6 +280,8 @@ type PedidoGravado struct {
 	Fator          float64 `json:"fator"`
 	FatorLogistico float64 `json:"fatorLogistico"`
 	Linhas         int     `json:"linhas"`
+	// Valor de cada componente do custo (mais "outros"), para mostrar de onde vem o total.
+	Comp map[string]float64 `json:"comp"`
 }
 
 type Consolidado struct {
@@ -358,6 +360,15 @@ func LerConsolidado(caminho string, regras Regras) (*Consolidado, error) {
 				CIF:        numCru(celDa(l, 11)),
 				Outros:     numCru(celDa(l, L.outros)),
 				Linhas:     linhasPorNRef[nref],
+			}
+			p.Comp = map[string]float64{
+				"ii": numCru(celDa(l, 12)), "siscomex": numCru(celDa(l, 13)),
+				"rodoviario": numCru(celDa(l, L.rodoviario)), "origem": numCru(celDa(l, L.origem)),
+				"armazenagem": numCru(celDa(l, L.armazenagem)), "honorarios": numCru(celDa(l, L.honorarios)),
+				"freteIntl": numCru(celDa(l, L.freteIntl)), "outros": p.Outros,
+			}
+			if L.marinha > 0 {
+				p.Comp["marinha"] = numCru(celDa(l, L.marinha))
 			}
 			for _, c := range cols {
 				p.Total += numCru(celDa(l, c))

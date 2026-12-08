@@ -388,6 +388,31 @@ func handler() http.Handler {
 		}
 		escreverJSON(w, http.StatusOK, res)
 	})
+	// Aba inteira, para ver e editar a planilha dentro do app.
+	mux.HandleFunc("GET /api/aba", func(w http.ResponseWriter, r *http.Request) {
+		c := lerConfig()
+		res, err := LerAba(c.Planilha, r.URL.Query().Get("modal"), c.Regras())
+		if err != nil {
+			erroJSON(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		escreverJSON(w, http.StatusOK, res)
+	})
+	mux.HandleFunc("POST /api/celula", func(w http.ResponseWriter, r *http.Request) {
+		var body EditaCelula
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			erroJSON(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		mu.Lock() // não pode brigar com uma consolidação em andamento
+		err := EditarCelula(lerConfig().Planilha, body)
+		mu.Unlock()
+		if err != nil {
+			erroJSON(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		escreverJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /api/rodar", func(w http.ResponseWriter, r *http.Request) {
 		var body pedidoRodar
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {

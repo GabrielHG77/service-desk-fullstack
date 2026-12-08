@@ -42,7 +42,9 @@ body{font-family:var(--font);background:var(--bg);color:var(--fg);font-size:var(
 .nav button[aria-current]{background:var(--primary-fraca);font-weight:600}
 .nav button .c{margin-left:auto;font-size:var(--fs-small);color:var(--sub)}
 .nav button .c.alert{background:var(--ruim-fraca);color:var(--ruim);border-radius:10px;padding:1px 7px}
-.side .foot{margin-top:auto;padding:10px 12px 0;border-top:1px solid var(--line)}
+.upd{margin:auto 0 10px;padding:10px 12px;border:1px solid var(--primary);border-radius:8px;font-size:var(--fs-small);line-height:1.4}
+.upd button{margin-top:8px;width:100%}
+.side .foot{margin-top:0;padding:10px 12px 0;border-top:1px solid var(--line)}
 .side .foot .u1{font-size:13px;font-weight:500}
 .side .foot .u2{font-size:var(--fs-small);color:var(--sub)}
 .canvas{padding:32px;max-width:1184px;min-width:0}
@@ -212,7 +214,8 @@ input.cel.man{background:var(--primary-fraca)}
     <div class="nav" id="nav1"></div>
     <p class="navlbl" style="margin-top:28px">Ajustes</p>
     <div class="nav" id="nav2"></div>
-    <div class="foot"><div class="u1">Fator de importação</div><div class="u2">Procurement · BR10</div></div>
+    <div class="upd" id="upd" hidden></div>
+    <div class="foot"><div class="u1">Fator de importação</div><div class="u2">Procurement · BR10 · <span id="ver"></span></div></div>
   </nav>
   <main class="canvas" id="canvas"><p class="vazio">Carregando…</p></main>
 </div>
@@ -954,6 +957,37 @@ async function executar(opts) {
     alert('Falhou: ' + e.message)
   }
 }
+
+// Autoatualização: o programa confere o GitHub sozinho; a janela só acompanha e oferece "Reiniciar agora".
+let avisouAtualizado = false
+async function olharAtualizacao() {
+  try {
+    const u = await api('/api/atualizacao')
+    $('ver').textContent = 'v' + u.atual
+    if (u.anterior && !avisouAtualizado) { avisouAtualizado = true; alert('O app foi atualizado da versão ' + u.anterior + ' para a ' + u.atual + '.') }
+    const el = $('upd')
+    el.hidden = !u.pronta
+    if (u.pronta && !el.dataset.reiniciando) {
+      el.innerHTML = '<b>Versão ' + esc(u.ultima) + ' baixada.</b> Reinicie para usar; se não reiniciar, ela entra na próxima vez que o app abrir.<button class="btn" id="b-reiniciar">Reiniciar agora</button>'
+      $('b-reiniciar').onclick = () => reiniciarApp(u.atual)
+    }
+  } catch (e) { /* sem resposta agora: tenta de novo */ }
+}
+async function reiniciarApp(atual) {
+  const el = $('upd')
+  try { await api('/api/atualizacao/aplicar', {}) } catch (e) { alert(e.message); return }
+  el.dataset.reiniciando = '1'
+  el.textContent = 'Reiniciando…'
+  // A cópia nova sobe na mesma porta; quando ela responde com outra versão, a tela recarrega.
+  const t = setInterval(async () => {
+    try {
+      const u = await (await fetch('/api/atualizacao')).json()
+      if (u.atual !== atual) { clearInterval(t); location.reload() }
+    } catch (e) { /* ainda trocando */ }
+  }, 800)
+}
+olharAtualizacao()
+setInterval(olharAtualizacao, 15000)
 
 // Sinal de vida: fechar a janela encerra o app do outro lado.
 setInterval(() => { fetch('/api/vivo').catch(() => {}) }, 20000)

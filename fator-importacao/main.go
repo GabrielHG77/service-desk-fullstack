@@ -56,6 +56,10 @@ var (
 
 	ultimoPing atomic.Int64
 
+	atualizador *Atualizador // autoatualização (update.go); nil quando roda por `go run`
+	ouvinte     net.Listener // para soltar a porta antes de abrir a versão nova
+	reiniciando atomic.Bool
+
 	mu        sync.Mutex // uma consolidação por vez: duas em paralelo corromperiam a planilha
 	historico []*Execucao
 	proximoID = 1
@@ -338,6 +342,21 @@ func handler() http.Handler {
 		w.Header().Set("X-Fator-Importacao", "1")
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// Autoatualização: o que há de novo e "Reiniciar agora".
+	mux.HandleFunc("GET /api/atualizacao", func(w http.ResponseWriter, r *http.Request) {
+		if atualizador == nil {
+			escreverJSON(w, http.StatusOK, EstadoAtualizacao{Atual: versao})
+			return
+		}
+		escreverJSON(w, http.StatusOK, atualizador.foto())
+	})
+	mux.HandleFunc("POST /api/atualizacao/aplicar", func(w http.ResponseWriter, r *http.Request) {
+		if err := reiniciarNaVersaoNova(); err != nil {
+			escreverJSON(w, http.StatusConflict, map[string]string{"erro": err.Error()})
+			return
+		}
+		escreverJSON(w, http.StatusOK, map[string]string{})
+	})
 	mux.HandleFunc("GET /api/estado", func(w http.ResponseWriter, r *http.Request) {
 		escreverJSON(w, http.StatusOK, estado())
 	})
@@ -536,7 +555,61 @@ func logParaArquivo() {
 	}
 }
 
+// lancar abre este programa de novo (já trocado pela versão nova), dizendo de qual versão veio; reaberto = a janela
+// atual continua aberta e só recarrega, então ele não abre outra.
+func lancar(exe string, reaberto bool) error {
+	args := []string{"--atualizado=" + versao}
+	if reaberto {
+		args = append(args, "--reaberto")
+	}
+	for _, a := range os.Args[1:] {
+		if !strings.HasPrefix(a, "--atualizado=") && a != "--reaberto" {
+			args = append(args, a)
+		}
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(exe)
+	return cmd.Start()
+}
+
+// reiniciarNaVersaoNova troca o programa pela atualização já baixada e abre a nova cópia. Nunca no meio de uma
+// consolidação ou de uma edição na planilha: o `mu` fica preso e o programa fecha logo depois.
+func reiniciarNaVersaoNova() error {
+	if atualizador == nil || !atualizador.foto().Pronta {
+		return errors.New("não há atualização baixada para aplicar")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if !mu.TryLock() {
+		return errors.New("há uma consolidação ou edição em andamento; espere terminar e reinicie de novo")
+	}
+	ok, err := trocar(exe)
+	if err != nil || !ok {
+		mu.Unlock()
+		if err == nil {
+			err = errors.New("a versão baixada não está mais na pasta")
+		}
+		return fmt.Errorf("não foi possível trocar o programa pela versão nova: %v. Ela entra na próxima vez que o app abrir", err)
+	}
+	reiniciando.Store(true)
+	go func() {
+		time.Sleep(400 * time.Millisecond) // deixa a resposta chegar à janela
+		if ouvinte != nil {
+			ouvinte.Close()
+		}
+		if err := lancar(exe, true); err != nil {
+			log.Printf("não abriu a versão nova: %v", err)
+		}
+		os.Exit(0)
+	}()
+	return nil
+}
+
 func main() {
+	reaberto := flag.Bool("reaberto", false, "após atualização: não abre outra janela (uso interno)")
+	flag.String("atualizado", "", "versão de onde veio esta abertura (uso interno)")
 	porta := flag.Int("porta", 7317, "porta do servidor local")
 	semJanela := flag.Bool("sem-janela", false, "não abrir a janela (usado em teste)")
 	flag.StringVar(&raizFlag, "raiz", "", "pasta de dados, sobrepõe a configuração")
@@ -557,6 +630,24 @@ func main() {
 	logParaArquivo()
 	carregarHistorico()
 
+	// Atualização baixada da última vez entra agora, antes de subir o servidor; só no .exe publicado.
+	if exe, err := os.Executable(); err == nil && !strings.Contains(exe, "go-build") {
+		limparSobras(appDir)
+		if ok, err := trocar(exe); ok {
+			if err := lancar(exe, false); err == nil {
+				return
+			}
+		} else if err != nil {
+			log.Printf("atualização não aplicada: %v", err)
+		}
+		atualizador = novoAtualizador(appDir, baseAtualizacao, baixadorPadrao)
+		for _, a := range os.Args[1:] {
+			if v, ok := strings.CutPrefix(a, "--atualizado="); ok {
+				atualizador.estado.Anterior = v
+			}
+		}
+	}
+
 	ln, p, jaAberto := escutar(*porta)
 	url := fmt.Sprintf("http://127.0.0.1:%d/", p)
 	if jaAberto {
@@ -572,10 +663,20 @@ func main() {
 		return
 	}
 
-	log.Printf("Fator de importação em %s (configuração: %s)", url, configPath)
+	ouvinte = ln
+	log.Printf("Fator de importação %s em %s (configuração: %s)", versao, url, configPath)
+	if atualizador != nil {
+		atualizador.vigiar()
+	}
 	if !*semJanela {
-		open(url)
+		if !*reaberto {
+			open(url)
+		}
 		go vigiarJanela()
 	}
-	log.Fatal(http.Serve(ln, handler()))
+	err := http.Serve(ln, handler())
+	if reiniciando.Load() {
+		select {} // o listener foi solto de propósito; quem encerra é a rotina de reinício
+	}
+	log.Fatal(err)
 }

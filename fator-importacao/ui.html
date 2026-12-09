@@ -434,7 +434,7 @@ function cardMeses() {
   const card = $(`<div class="card tw"><table>
     <thead><tr><th>Mês</th><th class="r">Pedidos</th><th class="r">Já na planilha</th><th class="r">Novos</th></tr></thead>
     <tbody>${estado.meses.map((m) => `<tr class="${marcados.has(m.mes) ? 'sel' : ''}">
-      <td><label class="mes"><input type="checkbox" data-mes="${esc(m.mes)}" ${marcados.has(m.mes) ? 'checked' : ''}> ${esc(m.mes)}</label></td>
+      <td><label class="mes"><input type="checkbox" data-mes="${esc(m.mes)}" ${marcados.has(m.mes) ? 'checked' : ''}> ${esc(m.mes)}${m.ano ? ' ' + esc(m.ano) : ''}</label></td>
       <td class="r num">${m.total}</td>
       <td class="r num dim">${m.existentes}</td>
       <td class="r num ${m.novos ? '' : 'dim'}">${m.novos}</td></tr>`).join('')}

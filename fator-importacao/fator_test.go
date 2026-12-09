@@ -685,3 +685,27 @@ func TestLerConsolidadoSemPlanilhaNaoQuebra(t *testing.T) {
 		t.Errorf("queria aviso e lista vazia, veio %+v", c)
 	}
 }
+
+func TestPeriodoDaPasta(t *testing.T) {
+	hoje := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	jan := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	casos := []struct {
+		nome       string
+		hoje       time.Time
+		chave, ano string
+	}{
+		{"Novembro", hoje, "2026-11", "2026"},
+		{"Março", hoje, "2026-03", "2026"},
+		{"MARCO", hoje, "2026-03", "2026"},
+		{"Novembro", jan, "2026-11", "2026"}, // virou o ano: novembro é do ano passado
+		{"Janeiro", jan, "2027-01", "2027"},
+		{"Novembro 2025", hoje, "2025-11", ""},
+		{"2026-08", hoje, "2026-08", ""},
+		{"Arquivo", hoje, "", ""},
+	}
+	for _, c := range casos {
+		if k, a := periodoDaPasta(c.nome, c.hoje); k != c.chave || a != c.ano {
+			t.Errorf("%q em %s: %q %q, queria %q %q", c.nome, c.hoje.Format("2006-01"), k, a, c.chave, c.ano)
+		}
+	}
+}

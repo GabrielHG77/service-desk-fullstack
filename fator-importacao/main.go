@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -156,6 +157,8 @@ func gravarConfig(c Config) error {
 
 type MesResumo struct {
 	Mes        string `json:"mes"`
+	Ano        string `json:"ano,omitempty"` // só quando o nome da pasta não traz o ano
+	chave      string // "2026-11": ordena os meses pelo calendário
 	Total      int    `json:"total"`
 	Existentes int    `json:"existentes"`
 	Novos      int    `json:"novos"`
@@ -201,6 +204,7 @@ func estado() map[string]any {
 		m, ok := porMes[a.Mes]
 		if !ok {
 			m = &MesResumo{Mes: a.Mes}
+			m.chave, m.Ano = periodoDaPasta(a.Mes, time.Now())
 			porMes[a.Mes] = m
 		}
 		m.Total++
@@ -214,7 +218,16 @@ func estado() map[string]any {
 	for _, m := range porMes {
 		meses = append(meses, m)
 	}
-	sort.Slice(meses, func(i, j int) bool { return meses[i].Mes < meses[j].Mes })
+	sort.Slice(meses, func(i, j int) bool {
+		a, b := meses[i], meses[j]
+		if (a.chave == "") != (b.chave == "") {
+			return b.chave == "" // nome que não é mês vai para o fim
+		}
+		if a.chave != b.chave {
+			return a.chave < b.chave
+		}
+		return a.Mes < b.Mes
+	})
 
 	hist := []HistResumo{}
 	for i := len(historico) - 1; i >= 0; i-- {
@@ -794,4 +807,35 @@ func marcarPastas(c *Consolidado, alvos []Alvo) {
 	for i := range c.Pedidos {
 		c.Pedidos[i].Pasta = pasta[c.Pedidos[i].Modal+"|"+c.Pedidos[i].NRef]
 	}
+}
+
+var nomesMeses = []string{"janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
+var (
+	reAnoMes = regexp.MustCompile(`^(\d{4})-(\d{2})`)
+	reAno    = regexp.MustCompile(`\b(20\d{2})\b`)
+)
+
+// periodoDaPasta transforma o nome da pasta do mês em "AAAA-MM" para ordenar, e diz o ano quando o nome não traz.
+// shortcut: sem ano no nome, assume a ocorrência mais recente do mês até hoje; pasta com mais de 12 meses
+// sai com o ano errado. Para fixar, ponha o ano no nome da pasta (ex.: "Novembro 2025").
+func periodoDaPasta(nome string, hoje time.Time) (chave, ano string) {
+	if m := reAnoMes.FindStringSubmatch(nome); m != nil {
+		return m[1] + "-" + m[2], ""
+	}
+	n := strings.NewReplacer("ç", "c", "Ç", "c").Replace(strings.ToLower(nome))
+	for i, nm := range nomesMeses {
+		if !strings.Contains(n, nm) {
+			continue
+		}
+		mes := i + 1
+		if m := reAno.FindStringSubmatch(nome); m != nil {
+			return fmt.Sprintf("%s-%02d", m[1], mes), ""
+		}
+		y := hoje.Year()
+		if mes > int(hoje.Month()) {
+			y--
+		}
+		return fmt.Sprintf("%d-%02d", y, mes), strconv.Itoa(y)
+	}
+	return "", ""
 }

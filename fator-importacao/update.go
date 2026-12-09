@@ -23,7 +23,7 @@ import (
 )
 
 // versao é a deste programa; scripts/construir.sh a lê para gerar dist/version.txt.
-const versao = "1.6.1"
+const versao = "1.6.2"
 
 // baseAtualizacao é onde ficam o .exe publicado e o version.txt (os mesmos arquivos do comando de instalação).
 const baseAtualizacao = "https://raw.githubusercontent.com/GabrielHG77/service-desk-fullstack/claude/import-factor-app-8scp90/fator-importacao/dist/"

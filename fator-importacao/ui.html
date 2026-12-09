@@ -1260,21 +1260,25 @@ async function executar(opts) {
 
 // Autoatualização: o programa confere o GitHub sozinho; a janela só acompanha e oferece "Reiniciar agora".
 let avisouAtualizado = false
+// Por id: o `$` deste arquivo cria elemento a partir de HTML, não procura na página.
+const porId = (id) => document.getElementById(id)
 async function olharAtualizacao() {
-  try {
-    const u = await api('/api/atualizacao')
-    $('ver').textContent = 'v' + u.atual
-    if (u.anterior && !avisouAtualizado) { avisouAtualizado = true; alert('O app foi atualizado da versão ' + u.anterior + ' para a ' + u.atual + '.') }
-    const el = $('upd')
-    el.hidden = !u.pronta
-    if (u.pronta && !el.dataset.reiniciando) {
-      el.innerHTML = '<b>Versão ' + esc(u.ultima) + ' baixada.</b> Reinicie para usar; se não reiniciar, ela entra na próxima vez que o app abrir.<button class="btn" id="b-reiniciar">Reiniciar agora</button>'
-      $('b-reiniciar').onclick = () => reiniciarApp(u.atual)
-    }
-  } catch (e) { /* sem resposta agora: tenta de novo */ }
+  let u
+  try { u = await api('/api/atualizacao') } catch (e) { return } // sem resposta agora: tenta de novo
+  // O estado vai no rodapé para nenhuma falha de atualização passar calada.
+  const nota = u.pronta ? ` · ${u.ultima} baixada` : u.ocupado ? ' · procurando atualização…' : u.erro ? ' · atualização falhou' : ''
+  porId('ver').textContent = 'v' + u.atual + nota
+  porId('ver').title = u.erro || ''
+  if (u.anterior && !avisouAtualizado) { avisouAtualizado = true; alert('O app foi atualizado da versão ' + u.anterior + ' para a ' + u.atual + '.') }
+  const el = porId('upd')
+  el.hidden = !u.pronta
+  if (u.pronta && !el.dataset.reiniciando) {
+    el.innerHTML = '<b>Versão ' + esc(u.ultima) + ' baixada.</b> Reinicie para usar; se não reiniciar, ela entra na próxima vez que o app abrir.<button class="btn" id="b-reiniciar">Reiniciar agora</button>'
+    porId('b-reiniciar').onclick = () => reiniciarApp(u.atual)
+  }
 }
 async function reiniciarApp(atual) {
-  const el = $('upd')
+  const el = porId('upd')
   try { await api('/api/atualizacao/aplicar', {}) } catch (e) { alert(e.message); return }
   el.dataset.reiniciando = '1'
   el.textContent = 'Reiniciando…'

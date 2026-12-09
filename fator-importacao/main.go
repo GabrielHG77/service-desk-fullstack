@@ -264,6 +264,16 @@ func relatorio(r *Resultado, c Config, quando string) string {
 			L = append(L, "  "+e.Pasta+" -> "+e.Motivo)
 		}
 	}
+	var pend []string
+	for _, p := range r.Adicionados {
+		for _, m := range p.Pendencias {
+			pend = append(pend, fmt.Sprintf("  %s [%s]: %s", p.NRef, p.Modal, m))
+		}
+	}
+	if len(pend) > 0 {
+		L = append(L, "", "Gravados com pendência (complete na aba Planilha):")
+		L = append(L, pend...)
+	}
 	var falhasPdf []string
 	for _, p := range r.Adicionados {
 		for _, f := range p.PDFs.Falhas {
@@ -497,6 +507,7 @@ func handler() http.Handler {
 			erroJSON(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		marcarPastas(res, Varrer(c.Raiz))
 		escreverJSON(w, http.StatusOK, res)
 	})
 	// Aba inteira, para ver e editar a planilha dentro do app.
@@ -771,4 +782,16 @@ func main() {
 		select {} // o listener foi solto de propósito; quem encerra é a rotina de reinício
 	}
 	log.Fatal(err)
+}
+
+// marcarPastas põe em cada pedido o mês da pasta de onde ele veio. Pedido que não está mais em dados\ fica sem.
+// shortcut: o nome da pasta não tem ano, então "Novembro" de dois anos cai no mesmo grupo; incluir o ano no nome da pasta resolve.
+func marcarPastas(c *Consolidado, alvos []Alvo) {
+	pasta := map[string]string{}
+	for _, a := range alvos {
+		pasta[a.Modal+"|"+a.NRef] = a.Mes
+	}
+	for i := range c.Pedidos {
+		c.Pedidos[i].Pasta = pasta[c.Pedidos[i].Modal+"|"+c.Pedidos[i].NRef]
+	}
 }

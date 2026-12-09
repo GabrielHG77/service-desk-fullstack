@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -34,6 +35,7 @@ type Pedido struct {
 	FatorLogistico float64      `json:"fatorLogistico"`
 	Exportador     string       `json:"exportador"`
 	PDFs           ResultadoPDF `json:"pdfs"`
+	Pendencias     []string     `json:"pendencias,omitempty"`
 }
 
 type Erro struct {
@@ -101,17 +103,22 @@ func Varrer(raiz string) []Alvo {
 // aqui, a contagem de "já na planilha" compara a chave errada e todo pedido já
 // consolidado volta a aparecer como novo.
 func nrefDaPasta(dir, nomeDaPasta string) string {
-	arq, err := arquivoDeMateriais(dir)
+	arq, _, err := arquivoDeMateriais(dir)
 	if err != nil {
-		return nomeDaPasta // pasta sem materiais: o erro aparece ao processar
+		return nomeDaPasta // pasta sem materiais: grava com o nome da pasta
 	}
 	return NRefDe(arq)
 }
 
-func arquivoDeMateriais(dir string) (string, error) {
+// Nome no padrão da N/Ref. (B2600051492): desempata quando a pasta tem mais de uma planilha.
+var padraoNRef = regexp.MustCompile(`^[A-Za-z]{1,3}\d{6,}$`)
+
+// arquivoDeMateriais escolhe um arquivo e devolve os que ficaram de fora. Mais de um candidato não é erro:
+// vence o que tem nome de N/Ref.; empate fica com o primeiro em ordem alfabética.
+func arquivoDeMateriais(dir string) (string, []string, error) {
 	entradas, err := os.ReadDir(dir)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var cand []string
 	for _, e := range entradas {
@@ -122,31 +129,48 @@ func arquivoDeMateriais(dir string) (string, error) {
 			cand = append(cand, n)
 		}
 	}
-	sort.Strings(cand)
-	switch {
-	case len(cand) == 0:
-		return "", fmt.Errorf("nenhum arquivo de materiais (.xlsx/.csv) na pasta")
-	case len(cand) > 1:
-		return "", fmt.Errorf("mais de um arquivo de materiais: %s", strings.Join(cand, ", "))
+	if len(cand) == 0 {
+		return "", nil, fmt.Errorf("nenhum arquivo de materiais (.xlsx/.csv) na pasta")
 	}
-	return filepath.Join(dir, cand[0]), nil
+	sort.SliceStable(cand, func(i, j int) bool {
+		pi, pj := padraoNRef.MatchString(NRefDe(cand[i])), padraoNRef.MatchString(NRefDe(cand[j]))
+		if pi != pj {
+			return pi
+		}
+		return cand[i] < cand[j]
+	})
+	return filepath.Join(dir, cand[0]), cand[1:], nil
 }
 
+// ProcessarPedido lê o que der. Falta de materiais ou arquivo fora do padrão vira pendência, não erro:
+// o pedido é gravado com o que existe e a analista completa o resto na aba Planilha.
 func ProcessarPedido(a Alvo, r Regras) (*Pedido, error) {
-	arq, err := arquivoDeMateriais(a.Dir)
-	if err != nil {
-		return nil, err
-	}
-	nref, itens, err := LerMateriais(arq)
-	if err != nil {
-		return nil, err
-	}
-	if len(itens) == 0 {
-		return nil, fmt.Errorf("arquivo de materiais sem linhas com Descricao")
-	}
 	pdfs, err := CustosDoPedido(a.Dir, r.Contas)
 	if err != nil {
-		return nil, err
+		return nil, err // pasta ilegível: não há o que gravar
+	}
+	var pend []string
+	nref := a.NRef
+	var itens []Item
+	arq, ignorados, err := arquivoDeMateriais(a.Dir)
+	if err != nil {
+		pend = append(pend, err.Error())
+	} else {
+		if len(ignorados) > 0 {
+			pend = append(pend, fmt.Sprintf("usei %s; ignorei %s", filepath.Base(arq), strings.Join(ignorados, ", ")))
+		}
+		nref = NRefDe(arq) // o nome do arquivo manda, não o da pasta
+		if _, lidos, err := LerMateriais(arq); err != nil {
+			pend = append(pend, fmt.Sprintf("não consegui ler %s: %v", filepath.Base(arq), err))
+		} else if len(lidos) == 0 {
+			pend = append(pend, fmt.Sprintf("%s não tem linhas com Descricao", filepath.Base(arq)))
+		} else {
+			itens = lidos
+		}
+	}
+	if len(itens) == 0 {
+		// Uma linha vazia para a analista preencher: sem ela o pedido não teria onde receber os materiais.
+		itens = []Item{{Descricao: "(preencher materiais)"}}
 	}
 
 	var s Somas
@@ -160,8 +184,8 @@ func ProcessarPedido(a Alvo, r Regras) (*Pedido, error) {
 			exportador = it.Exportador
 		}
 	}
-	if s.CIF <= 0 {
-		return nil, fmt.Errorf("CIF Total somado é zero — conversão de número suspeita")
+	if s.CIF <= 0 && len(pend) == 0 {
+		pend = append(pend, "CIF Total somado é zero — confira os valores do arquivo de materiais")
 	}
 
 	// Só os componentes escolhidos nas regras. PIS/COFINS/ICMS nunca entram:
@@ -172,10 +196,12 @@ func ProcessarPedido(a Alvo, r Regras) (*Pedido, error) {
 	p := &Pedido{
 		Alvo: a, Itens: itens, NumItens: len(itens),
 		Custos: pdfs.Custos, Somas: s, Total: total, CIF: s.CIF,
-		Fator: total / s.CIF, FatorLogistico: logistico / s.CIF,
-		Exportador: exportador, PDFs: pdfs,
+		Exportador: exportador, PDFs: pdfs, Pendencias: pend,
 	}
-	p.NRef = nref // o nome do arquivo manda, não o da pasta
+	if s.CIF > 0 { // sem CIF o fator não existe; dividir daria Inf, que o JSON não aceita
+		p.Fator, p.FatorLogistico = total/s.CIF, logistico/s.CIF
+	}
+	p.NRef = nref
 	return p, nil
 }
 
@@ -253,7 +279,7 @@ func Consolidar(o OpcoesConsolidar) (*Resultado, error) {
 		}
 		existentes[a.Modal][p.NRef] = true
 		r.Adicionados = append(r.Adicionados, p)
-		if p.Fator < regras.Faixa.Min || p.Fator > regras.Faixa.Max {
+		if p.CIF > 0 && (p.Fator < regras.Faixa.Min || p.Fator > regras.Faixa.Max) {
 			r.Avisos = append(r.Avisos, p)
 		}
 	}

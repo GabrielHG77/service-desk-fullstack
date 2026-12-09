@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/zlib"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -459,20 +460,62 @@ func TestCSVColunaPedidoDuplicada(t *testing.T) {
 	}
 }
 
-func TestPastaSemMateriaisNaoDerruba(t *testing.T) {
+// Pasta incompleta é gravada com o que tem: sem materiais, com dois arquivos ou com um ilegível.
+func TestPastaIncompletaGravaComPendencia(t *testing.T) {
 	raiz, planilha := arvore(t)
-	if err := os.MkdirAll(filepath.Join(raiz, "dados", "2026-08", "SEA", "pedido-vazio"), 0o755); err != nil {
-		t.Fatal(err)
+	base := filepath.Join(raiz, "dados", "2026-08", "SEA")
+	nota, _ := os.ReadFile(filepath.Join(base, "pedido-sea", "SSZ2602015.pdf"))
+	for _, d := range []string{"P-VAZIO", "dois", "ruim"} {
+		if err := os.MkdirAll(filepath.Join(base, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		escrever(t, filepath.Join(base, d, "nota.pdf"), nota)
 	}
-	r, err := Consolidar(OpcoesConsolidar{Raiz: raiz, Planilha: planilha, Meses: []string{"2026-08"}, DryRun: true, Regras: RegrasPadrao()})
+	// dois candidatos: vence o de nome de N/Ref.
+	orig, _ := os.ReadFile(filepath.Join(base, "pedido-sea", "B26TESTE01.CSV"))
+	escrever(t, filepath.Join(base, "dois", "B26TESTE03.CSV"), orig)
+	escrever(t, filepath.Join(base, "dois", "anotacoes.xlsx"), []byte("lixo"))
+	escrever(t, filepath.Join(base, "ruim", "B26TESTE04.xlsx"), []byte("não é xlsx"))
+
+	r, err := Consolidar(OpcoesConsolidar{Raiz: raiz, Planilha: planilha, Meses: []string{"2026-08"}, Regras: RegrasPadrao()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Adicionados) != 2 {
-		t.Errorf("os outros dois pedidos tinham que passar: %d", len(r.Adicionados))
+	if len(r.Erros) != 0 || len(r.Adicionados) != 5 {
+		t.Fatalf("adicionados=%d erros=%+v", len(r.Adicionados), r.Erros)
 	}
-	if len(r.Erros) != 1 || !strings.Contains(r.Erros[0].Motivo, "nenhum arquivo de materiais") {
-		t.Errorf("erros = %+v", r.Erros)
+	por := map[string]*Pedido{}
+	for _, p := range r.Adicionados {
+		por[p.NRef] = p
+	}
+	if p := por["P-VAZIO"]; p == nil || len(p.Pendencias) != 1 || p.Fator != 0 || p.Total <= 0 {
+		t.Errorf("sem materiais: %+v", p)
+	}
+	if p := por["B26TESTE03"]; p == nil || p.NumItens != 2 || len(p.Pendencias) != 1 || !strings.Contains(p.Pendencias[0], "anotacoes.xlsx") {
+		t.Errorf("dois arquivos: %+v", p)
+	}
+	if p := por["B26TESTE04"]; p == nil || len(p.Pendencias) != 1 || !strings.Contains(p.Pendencias[0], "não consegui ler") {
+		t.Errorf("arquivo ilegível: %+v", p)
+	}
+	if _, err := json.Marshal(r); err != nil { // fator Inf/NaN quebraria a resposta da API
+		t.Fatal(err)
+	}
+	c, err := LerConsolidado(planilha, RegrasPadrao())
+	if err != nil {
+		t.Fatal(err)
+	}
+	marcarPastas(c, Varrer(raiz))
+	n := 0
+	for _, p := range c.Pedidos {
+		if p.Modal == "SEA" {
+			n++
+			if p.Pasta != "2026-08" {
+				t.Errorf("%s sem o mês da pasta: %q", p.NRef, p.Pasta)
+			}
+		}
+	}
+	if n != 4 {
+		t.Errorf("a aba SEA tinha que listar os 4 pedidos, listou %d", n)
 	}
 }
 

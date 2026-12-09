@@ -340,6 +340,7 @@ type PedidoGravado struct {
 	NRef           string  `json:"nref"`
 	Modal          string  `json:"modal"`
 	Mes            string  `json:"mes"`
+	Pasta          string  `json:"pasta,omitempty"` // mês da pasta em dados\ (ex.: Novembro); a data da DI pode cair em outro mês
 	Exportador     string  `json:"exportador"`
 	CIF            float64 `json:"cif"`
 	Total          float64 `json:"total"`

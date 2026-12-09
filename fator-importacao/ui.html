@@ -286,13 +286,13 @@ function render() {
   const raiz = estado.cfg.raiz || ''
   document.getElementById('sc1').textContent = raiz.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '—'
   document.getElementById('sc2').textContent = raiz
-  const nErros = errosDaUltima().length
+  const nErros = errosDaUltima().length + comPendencia().length
   menu('nav1', [
     ['consolidar', 'Consolidar', null],
     ['historico', 'Histórico', (estado.historico || []).length || null],
     ['graficos', 'Gráficos', null],
     ['planilha', 'Planilha', null],
-    ['erros', 'Pastas com erro', nErros ? { alerta: nErros } : null],
+    ['erros', 'Pendências', nErros ? { alerta: nErros } : null],
   ])
   menu('nav2', [['caminhos', 'Pastas e planilha', null], ['regras', 'Regras de cálculo', null]])
 
@@ -367,7 +367,7 @@ function frase() {
   return partes.join(' ')
 }
 
-const TITULOS = { consolidar:'Consolidar', graficos:'Gráficos', planilha:'Planilha', historico:'Histórico', erros:'Pastas com erro', caminhos:'Pastas e planilha', regras:'Regras de cálculo' }
+const TITULOS = { consolidar:'Consolidar', graficos:'Gráficos', planilha:'Planilha', historico:'Histórico', erros:'Pendências', caminhos:'Pastas e planilha', regras:'Regras de cálculo' }
 
 function tituloEAcoes() {
   const n = novosMarcados()
@@ -458,8 +458,10 @@ function cardUltima() {
     return box
   }
   const erros = ultima.erros || []
+  const pend = comPendencia()
   const card = $(`<div class="card runcard" style="height:calc(100% - 38px)">
     <div class="runrow"><span class="k">Adicionados</span><span class="v num">${(ultima.adicionados || []).length}</span></div>
+    ${pend.length ? `<div class="runrow"><span class="k">Gravados com pendência</span><span class="v num neg">${pend.length}</span></div>` : ''}
     <div class="runrow"><span class="k">Pulados, já existiam</span><span class="v num dim">${(ultima.pulados || []).length}</span></div>
     <div class="runrow"><span class="k">Pastas com erro</span><span class="v num ${erros.length ? 'neg' : 'dim'}">${erros.length}</span></div>
     ${erros.slice(0, 3).map((e) => `<div class="errbox">
@@ -552,11 +554,23 @@ function viewHistorico() {
   return sec
 }
 
+// Pedidos gravados com o que deu para ler: falta completar à mão na aba Planilha.
+const comPendencia = () => ((ultima && ultima.adicionados) || []).filter((p) => (p.pendencias || []).length)
+
 function viewErros() {
   const sec = $('<section></section>')
   const erros = errosDaUltima()
+  const pend = comPendencia()
+  if (pend.length) {
+    sec.append($(`<div class="sechead"><h2>${pend.length} pedido${pend.length === 1 ? '' : 's'} gravado${pend.length === 1 ? '' : 's'} com pendência</h2>
+      <span class="meta">complete na aba Planilha</span></div>`))
+    sec.append($(`<div class="card" style="padding:8px 0 20px">
+      ${pend.map((p) => `<div class="errbox">
+        <div class="e1">${esc(p.mes)} / ${esc(p.modal)} / ${esc(p.nref)}</div>
+        ${p.pendencias.map((m) => `<div class="e2">${esc(m)}</div>`).join('')}</div>`).join('')}</div>`))
+  }
   if (!erros.length) {
-    sec.append($('<div class="card"><p class="vazio">Nenhuma pasta falhou na última execução.</p></div>'))
+    if (!pend.length) sec.append($('<div class="card"><p class="vazio">Nenhuma pasta falhou na última execução.</p></div>'))
     return sec
   }
   sec.append($(`<div class="sechead"><h2>${erros.length} pasta${erros.length === 1 ? '' : 's'} pulada${erros.length === 1 ? '' : 's'}</h2>
@@ -566,7 +580,7 @@ function viewErros() {
       <div class="e1">${esc(e.mes)} / ${esc(e.modal)} / ${esc(e.nref)}</div>
       <div class="e2">${esc(e.motivo)}</div>
       <div class="e2" style="margin-top:6px"><code>${esc(e.pasta)}</code></div></div>`).join('')}
-    <p style="font-size:13px;color:var(--sub);padding:16px 20px 0">O pedido inteiro foi pulado. Corrija a pasta e rode de novo — nada do que já está na planilha é reescrito.</p></div>`))
+    <p style="font-size:13px;color:var(--sub);padding:16px 20px 0">A pasta não pôde ser lida e nada dela foi gravado. Corrija e rode de novo — nada do que já está na planilha é reescrito.</p></div>`))
   return sec
 }
 
@@ -966,7 +980,13 @@ const fmtNum = (v, min, max) => {
   return Number.isFinite(n) ? n.toLocaleString('pt-BR', { minimumFractionDigits: min, maximumFractionDigits: max }) : String(v)
 }
 const brl2 = (n) => fmtNum(n, 2, 2)
-const mesDe = (p) => p.mes || 'sem data'
+const mesDe = (p) => p.pasta || p.mes || 'sem data'
+// Meses da árvore, mais recente primeiro: o nome da pasta (Novembro) não ordena, então vale a data mais nova dos pedidos dela.
+const mesesPl = (ps) => {
+  const k = {}
+  for (const p of ps) { const m = mesDe(p); if (!(m in k) || (p.mes || '') > k[m]) k[m] = p.mes || '' }
+  return Object.keys(k).sort((a, b) => k[b].localeCompare(k[a]) || a.localeCompare(b))
+}
 
 function carregarPlanilha() {
   carregandoPl = true
@@ -1002,7 +1022,7 @@ function viewPlanilha() {
     return sec
   }
   if (!selPl || !ps.some((p) => mesDe(p) === selPl.mes)) {
-    const m = [...new Set(ps.map(mesDe))].sort().reverse()[0]
+    const m = mesesPl(ps)[0]
     selPl = { mes: m }
     abertosPl.add('m:' + m)
   }
@@ -1053,8 +1073,7 @@ function viewPlanilhaToda() {
 
 function arvorePl(ps) {
   const nos = []
-  const meses = [...new Set(ps.map(mesDe))].sort().reverse()
-  for (const m of meses) {
+  for (const m of mesesPl(ps)) {
     const dm = ps.filter((p) => mesDe(p) === m)
     nos.push({ k: 'm:' + m, d: 0, t: m, n: dm.length, sel: selPl.mes === m && !selPl.modal })
     if (!abertosPl.has('m:' + m)) continue

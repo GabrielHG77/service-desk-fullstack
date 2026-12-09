@@ -401,8 +401,9 @@ async function atualizar(ev) {
 }
 
 function barraCaminhos() {
+  const r = estado.cfg.raiz || '', sep = r.includes('\\') ? '\\' : '/'
   const el = $(`<div class="paths card">
-    <span class="pk">Dados</span><span class="pv">${esc(estado.cfg.raiz)}dados</span>
+    <span class="pk">Dados</span><span class="pv">${esc(r.endsWith(sep) ? r : r + sep)}dados</span>
     <span class="sep"></span>
     <span class="pk">Planilha</span><span class="pv">${esc(estado.cfg.planilha)}</span>
     <span class="pa"><button class="lnk">Alterar</button></span></div>`)
@@ -485,6 +486,8 @@ function cardFaixa() {
 function banda(todos, titulo) {
   const ps = comCIF(todos)
   if (!ps.length) return null
+  const fora = todos.length - ps.length
+  if (fora) titulo += ` · ${fora} sem valor de carga fora do gráfico`
   const min = estado.faixa.min, max = estado.faixa.max
   const MAX = Math.max(0.7, ...ps.map((p) => p.fator)) * 1.06
   const x = (f) => Math.min(100, (f / MAX) * 100)

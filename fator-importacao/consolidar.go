@@ -303,7 +303,7 @@ func agregar(pedidos []*Pedido, regras Regras) map[string]Agregado {
 		var ag Agregado
 		var imposto float64
 		for _, p := range pedidos {
-			if p.Modal != modal {
+			if p.Modal != modal || p.CIF <= 0 { // sem CIF o custo do pedido inflaria o fator do grupo
 				continue
 			}
 			ag.Pedidos++

@@ -482,7 +482,9 @@ function cardFaixa() {
 }
 
 // Faixa configurável: cada pedido sobre a faixa, ordenado por valor de carga.
-function banda(ps, titulo) {
+function banda(todos, titulo) {
+  const ps = comCIF(todos)
+  if (!ps.length) return null
   const min = estado.faixa.min, max = estado.faixa.max
   const MAX = Math.max(0.7, ...ps.map((p) => p.fator)) * 1.06
   const x = (f) => Math.min(100, (f / MAX) * 100)
@@ -871,12 +873,14 @@ function viewGraficos() {
   sec.append(graficoComposicao(ps))
   const b = banda([...ps].sort((a, b) => a.cif - b.cif), `Fator dos ${ps.length} pedidos da planilha`)
   const wrap = $('<div style="margin-top:40px"></div>')
-  wrap.append(b)
-  sec.append(wrap)
+  if (b) { wrap.append(b); sec.append(wrap) }
   return sec
 }
 
-const ponderado = (ps) => {
+// Pedido sem CIF (gravado com pendência) fica fora: o custo dele sem carga inflaria o fator do grupo.
+const comCIF = (ps) => ps.filter((p) => p.cif > 0)
+const ponderado = (todos) => {
+  const ps = comCIF(todos)
   const cif = ps.reduce((a, p) => a + p.cif, 0)
   return { cif, total: ps.reduce((a, p) => a + p.total, 0), imposto: ps.reduce((a, p) => a + p.imposto, 0),
            fator: cif ? ps.reduce((a, p) => a + p.total, 0) / cif : 0,
@@ -1137,8 +1141,8 @@ function detalhePl(ps) {
     box.append(w)
   } else if (lista.length > 1) {
     const w = $('<div style="margin-top:32px"></div>')
-    w.append(banda([...lista].sort((a, b) => a.cif - b.cif), `Fator dos ${lista.length} pedidos`))
-    box.append(w)
+    const b = banda([...lista].sort((a, b) => a.cif - b.cif), `Fator dos ${lista.length} pedidos`)
+    if (b) { w.append(b); box.append(w) }
   }
   return box
 }

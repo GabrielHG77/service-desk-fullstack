@@ -42,6 +42,14 @@
     </section>
     <section class="side-section grow">
       <h3>Arquivos <span class="h3-count" id="files-count"></span></h3>
+      <div class="side-search" id="file-search" hidden>
+        <label class="filter-search">
+          <svg class="sym" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m12.4 12.4 4.3 4.3"/></svg>
+          <input type="search" id="file-q" placeholder="Buscar arquivo" autocomplete="off" spellcheck="false" aria-label="Buscar arquivo na lista">
+          <span class="filter-count" id="file-q-count"></span>
+        </label>
+        <button class="link" type="button" id="file-q-mark" hidden>Marcar só estes</button>
+      </div>
       <ul class="source-list" id="file-list" role="listbox" tabindex="0" aria-label="Arquivos"></ul>
     </section>
   </aside>
@@ -274,6 +282,10 @@
         </div>
       </div>
       <form class="filters card" id="painel-filters" aria-label="Filtros">
+        <div class="segmented" role="radiogroup" aria-label="De onde vêm os dados" id="f-source">
+          <button type="button" role="radio" data-source="lidos" title="Os arquivos lidos agora, como estão na tabela do app, gravados ou não">Arquivos lidos</button>
+          <button type="button" role="radio" data-source="planilha" title="A planilha gravada, como o Power BI lê">Planilha gravada</button>
+        </div>
         <label>Período (Created On)<select id="f-month"></select></label>
         <label>Arquivo Origem<select id="f-file"></select></label>
         <label>SOrg.<select id="f-sorg"></select></label>

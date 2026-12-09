@@ -624,7 +624,7 @@ class AppModel {
   // O que um gráfico do painel mostra (painel Visualizações): outra coluna, outro tipo, o (Em branco); null volta ao
   // do Power BI. Vale para o Conferir e para o Painel, e fica guardado nos ajustes.
   pickVisual(id, patch) {
-    const vis = CBA_DASH.VISUALS.find((v) => v.id === id);
+    const vis = CBA_DASH.visualsOf(this.kind).find((v) => v.id === id);
     if (!vis) return;
     const all = { ...this.visualPicks() };
     const next = patch ? { ...all[id], ...patch } : {};
@@ -1006,21 +1006,42 @@ class AppModel {
 
   // Painel: os gráficos com a planilha como está, com filtros. Nada é gravado. preset: os filtros com que abre
   // (Ver no gráfico: { files: [nomes] }, só esses arquivos); sem preset, ficam os de antes.
-  async openPainel(preset) {
+  // A fonte: "lidos" (os arquivos lidos agora, como estão na tabela do app, gravados ou não) ou "planilha" (a planilha
+  // gravada, como o Power BI lê).
+  async openPainel(preset, source) {
     const pl = this.planilha;
-    if (!pl || pl.error || !pl.exists) return;
     const filters = preset || (this.painel && this.painel.filters) || {};
-    this.painel = { loading: true, filters, table: this.painel && this.painel.table };
+    source = source || this.painelSource || "lidos";
+    this.painelSource = source;
+    if (source === "lidos") {
+      if (!this.result) return;
+      this.painel = { table: this.resultTable(), source, filters, at: new Date() };
+      return;
+    }
+    if (!pl || pl.error || !pl.exists) {
+      this.painel = { source, filters, error: !pl ? "Escolha a planilha desta aba para ver a planilha gravada." : pl.error || "A planilha ainda não existe: ela é criada na primeira gravação." };
+      return;
+    }
+    this.painel = { loading: true, source, filters, table: this.painel && this.painel.source === source ? this.painel.table : null };
     try {
       const table = await this.native.painel(this.kind);
       if (!this.painel) return; // fechou antes de chegar
-      this.painel = { table, filters, at: new Date() };
+      this.painel = { table, source, filters, at: new Date() };
     } catch (err) {
-      if (this.painel) this.painel = { error: err.message, filters };
+      if (this.painel) this.painel = { error: err.message, source, filters };
     }
   }
   setPainelFilters(patch) {
     if (this.painel && this.painel.table) this.painel = { ...this.painel, filters: patch ? { ...this.painel.filters, ...patch } : {} };
+  }
+  // A tabela do app (as colunas e as linhas de agora) no formato do painel.
+  resultTable() {
+    const res = this.result;
+    if (!res) return null;
+    if (this.rtCache && this.rtCache.res === res) return this.rtCache.t;
+    const t = { sheet: "", fromResult: true, cols: res.cols.slice(), rows: res.rows.map((r) => res.cols.map((c) => CBA.cellValue(r, c))) };
+    this.rtCache = { res, t };
+    return t;
   }
 
   async gravar(confirmed = false) {
@@ -1324,28 +1345,44 @@ function PlanilhaCard(model) {
 }
 
 function FileList(model) {
-  const el = $("file-list");
-  model.observe(["files", "selection", "result", "planilha"], () => {
+  const el = $("file-list"), q = $("file-q");
+  const draw = () => {
+    $("file-search").hidden = model.files.length < 2;
     if (!model.files.length) { el.innerHTML = ""; return; }
+    const query = fold(q.value.trim());
     const pend = model.pending();
     const badge = (n) => (n ? `<span class="new-badge" title="${plural(n, "item novo", "itens novos")} para gravar">+${fmtInt(n)}</span>` : "");
     const total = model.result ? model.result.rows.length : 0;
     const all = model.isAll();
     let h = row("all", icon("table", "tint-blue"), "Todos os arquivos", "", total ? fmtInt(total) : "", "Todos os arquivos (marca todos)", badge(pend.rows.length), all, null);
     h += '<li class="divider" role="separator"></li>';
-    for (const f of model.files) {
+    const shown = model.files.filter((f) => !query || fold(f.rel).includes(query));
+    for (const f of shown) {
       const dir = f.rel.includes("/") ? f.rel.slice(0, f.rel.lastIndexOf("/") + 1) : "";
       const count = f.status === "ok" || f.status === "warn" ? fmtInt(f.rows) : "";
       const tip = f.rel + (f.note ? " — " + f.note : f.status === "temp" ? " — arquivo temporário, ignorado" : "") + "\nCtrl+clique ou a caixinha marca mais de um.";
       const check = f.temp ? "" : `<input class="pick" type="checkbox" tabindex="-1" data-pick="${esc(f.rel)}" aria-label="Marcar ${esc(f.name)}"${model.picks(f.rel) ? " checked" : ""}>`;
       h += row(f.rel, STATUS_ICON[f.status](), f.name, dir, count, tip, badge(pend.byFile.get(f.rel) || 0), !all && model.picks(f.rel), check);
     }
+    if (query && !shown.length) h += `<li class="note">Nenhum arquivo com esse nome.</li>`;
     el.innerHTML = h;
     $("files-count").textContent = all || !model.selection ? "" : `${fmtInt(model.selection.length)} de ${fmtInt(model.selectable().length)}`;
+    const can = shown.filter((f) => !f.temp);
+    $("file-q-count").textContent = query ? `${fmtInt(shown.length)} de ${fmtInt(model.files.length)}` : "";
+    $("file-q-mark").hidden = !query || !can.length;
+    $("file-q-mark").textContent = `Marcar só ${can.length === 1 ? "este" : `estes ${fmtInt(can.length)}`}`;
     function row(key, sym, name, dir, count, tip, extra, sel, check) {
       return `<li role="option" aria-selected="${sel}" data-select="${esc(key)}" title="${esc(tip)}">${check || ""}${sym}` +
         `<span class="name">${dir ? `<span class="dim">${esc(dir)}</span>` : ""}${esc(name)}</span>${extra || `<span class="count">${count}</span>`}</li>`;
     }
+  };
+  model.observe(["files", "selection", "result", "planilha"], draw);
+  let typing;
+  q.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(draw, 100); });
+  q.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && q.value) { ev.stopPropagation(); q.value = ""; draw(); } });
+  $("file-q-mark").addEventListener("click", () => {
+    const query = fold(q.value.trim());
+    model.setSelection(new Set(model.files.filter((f) => !f.temp && fold(f.rel).includes(query)).map((f) => f.rel)));
   });
   el.setAttribute("aria-multiselectable", "true");
   el.addEventListener("click", (ev) => {
@@ -1414,9 +1451,8 @@ function Toolbar(model) {
     conf.title = model.mode === "sample" ? "Os dados de exemplo não são gravados nem conferidos."
       : !pl ? "Escolha a planilha primeiro." : "Faz tudo o que o Gravar faria, numa cópia na memória, e mostra o painel do Power BI hoje e depois de gravar. A planilha não é tocada.";
     const pb = $("painel-btn");
-    pb.disabled = !pl || !!pl.error || !pl.exists;
-    pb.title = !pl ? "Escolha a planilha primeiro." : pl.error ? pl.error : !pl.exists ? "A planilha ainda não existe: ela é criada na primeira gravação."
-      : "Os gráficos do Power BI com a planilha de hoje, com filtros. Nada é gravado.";
+    pb.disabled = !hasRows && (!pl || !!pl.error || !pl.exists);
+    pb.title = "Os gráficos do Power BI com os arquivos lidos (ou com a planilha gravada), com filtros. Nada é gravado.";
     primary.dataset.action = action;
     primary.innerHTML = (label === "Planilha em dia" ? icon("ok") : "") + `<span>${esc(label)}</span>`;
     primary.disabled = !enabled || model.busy;
@@ -2429,7 +2465,7 @@ function ChartPick(model, lazy) {
     $("chart-all").textContent = q ? "Marcar os que aparecem" : "Marcar todos";
     $("chart-none").textContent = q ? "Desmarcar os que aparecem" : "Desmarcar todos";
     $("chart-ok").disabled = !on;
-    $("chart-note").textContent = `Começou com ${why}. O Painel mostra a planilha: um arquivo que ainda não foi gravado aparece depois de Gravar.`;
+    $("chart-note").textContent = `Começou com ${why}. O Painel mostra os arquivos lidos agora (gravados ou não); em cima dá para trocar para a planilha gravada.`;
   }
   const show = (open) => {
     pop.hidden = !open;
@@ -2586,15 +2622,36 @@ function ColumnFilter(model) {
 // Power BI); clicar num abre o painel Visualizações do lado, para escolher a coluna e o tipo de gráfico.
 // opts.table() é a tabela a desenhar (ou null); opts.badge(id), o que o título mostra à direita (o que muda ao gravar).
 function Board(model, grid, pane, opts) {
-  const VIS = new Map(CBA_DASH.VISUALS.map((v) => [v.id, v]));
+  let VIS = new Map(), builtKind = null;
   const board = grid.closest(".board");
   let active = null;
   const cards = new Map();
-  grid.innerHTML = CBA_DASH.VISUALS.map((v) =>
-    `<div class="pbi-card${v.rows ? " tall" : ""}" role="button" tabindex="0" data-visual="${v.id}" aria-pressed="false"` +
-    ` style="--span:${v.span};--rows:${v.rows || 1};--ratio:${v.w} / ${v.h - CBA_DASH.TITLE_H}">` +
-    `<div class="pbi-title"><span class="t">${esc(v.title)}</span></div><div class="pbi-box"></div></div>`).join("");
-  for (const card of grid.children) cards.set(card.dataset.visual, { card, box: card.querySelector(".pbi-box"), title: card.querySelector(".pbi-title") });
+  const ro = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      const id = e.target.parentElement.dataset.visual, key = `${Math.round(e.contentRect.width)}x${Math.round(e.contentRect.height)}`;
+      if (e.target.dataset.size !== key) { e.target.dataset.size = key; draw(id); }
+    }
+  });
+  // Os gráficos da aba aberta: os da List1 no SAP, os da tabela Consolidado (o .pbix novo) nas listas BoQ.
+  function build() {
+    const list = CBA_DASH.visualsOf(model.kind);
+    builtKind = model.kind;
+    VIS = new Map(list.map((v) => [v.id, v]));
+    active = null;
+    pane.hidden = true;
+    ro.disconnect();
+    cards.clear();
+    grid.innerHTML = list.map((v) =>
+      `<div class="pbi-card${v.rows ? " tall" : ""}" role="button" tabindex="0" data-visual="${v.id}" aria-pressed="false"` +
+      ` style="--span:${v.span};--rows:${v.rows || 1};--ratio:${v.w} / ${v.h - CBA_DASH.TITLE_H}">` +
+      `<div class="pbi-title"><span class="t">${esc(v.title)}</span></div><div class="pbi-box"></div></div>`).join("");
+    for (const card of grid.children) {
+      const c = { card, box: card.querySelector(".pbi-box"), title: card.querySelector(".pbi-title") };
+      cards.set(card.dataset.visual, c);
+      ro.observe(c.box);
+    }
+  }
+  build();
   const picks = () => model.visualPicks();
 
   // A tabela do gráfico, com as colunas da aba nos Ajustes (marcadas e adicionadas) para o painel Visualizações.
@@ -2617,14 +2674,7 @@ function Board(model, grid, pane, opts) {
     c.card.classList.toggle("changed", !!badge);
     c.card.setAttribute("aria-label", `${out.title}${badge ? `, muda ao gravar: ${badge}` : ""}. Clique para escolher a coluna e o tipo de gráfico.`);
   }
-  const drawAll = () => { for (const id of cards.keys()) draw(id); renderPane(); };
-  const ro = new ResizeObserver((entries) => {
-    for (const e of entries) {
-      const id = e.target.parentElement.dataset.visual, key = `${Math.round(e.contentRect.width)}x${Math.round(e.contentRect.height)}`;
-      if (e.target.dataset.size !== key) { e.target.dataset.size = key; draw(id); }
-    }
-  });
-  for (const c of cards.values()) ro.observe(c.box);
+  const drawAll = () => { if (builtKind !== model.kind) build(); for (const id of cards.keys()) draw(id); renderPane(); };
 
   function select(id) {
     active = active === id ? null : id;
@@ -2813,9 +2863,12 @@ function PainelView(model) {
   const board = boards.painel = Board(model, $("painel-page"), $("painel-pane"), { table: () => filtered, badge: () => "" });
   const opt = (v, label, sel) => `<option value="${esc(v)}"${v === sel ? " selected" : ""}>${esc(label)}</option>`;
   let lastFocus = null;
-  model.observe(["painel", "settings", "planilha"], () => {
-    const p = model.painel;
+  model.observe(["painel", "settings", "planilha", "result"], () => {
+    let p = model.painel;
+    // Com os arquivos lidos, a tabela acompanha a leitura (um arquivo novo, um ajuste).
+    if (p && p.source === "lidos" && model.result && p.table !== model.resultTable()) { model.painel = { ...p, table: model.resultTable() }; return; }
     if (p && view.hidden) { lastFocus = document.activeElement; view.querySelector(".page-scroll").scrollTop = 0; }
+    for (const b of document.querySelectorAll("#f-source [data-source]")) b.setAttribute("aria-checked", String(!!p && b.dataset.source === (p.source || "lidos")));
     view.hidden = !p;
     if (!p) { board.reset(); filtered = null; if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); lastFocus = null; return; }
     board.busy(p.loading ? "Lendo a planilha…" : "");
@@ -2833,7 +2886,8 @@ function PainelView(model) {
     const scope = f.files || model.chartFiles();
     const scopeKey = scope ? scope.join("\n") : null;
     if (!table || p.table !== table.src || table.scope !== scopeKey) {
-      const mine = CBA_DASH.ofKind(p.table, model.kind);
+      // Os arquivos lidos já são só desta aba; a planilha pode ter as duas juntas (até a 1.14).
+      const mine = p.table.fromResult ? CBA_DASH.ofKind(p.table, model.kind, true) : CBA_DASH.ofKind(p.table, model.kind);
       table = CBA_DASH.ofFiles(mine, scope);
       table.src = p.table;
       table.scope = scopeKey;
@@ -2853,7 +2907,9 @@ function PainelView(model) {
     filtered = CBA_DASH.filterTable(table, f);
     const pl = model.planilha;
     const range = CBA_DASH.dateRange(filtered);
-    $("painel-sub").textContent = [`${table.sheet ? `Aba ${table.sheet} de ` : ""}${pl ? baseName(pl.path) : "a planilha"}`,
+    const lidos = p.source === "lidos" || p.table.fromResult;
+    $("painel-sub").textContent = [lidos ? `Os arquivos lidos agora (${plural(CBA_DASH.valuesOf(table, "Arquivo Origem").length, "arquivo", "arquivos")}, gravados ou não)`
+      : `${table.sheet ? `Aba ${table.sheet} de ` : ""}${pl ? baseName(pl.path) : "a planilha"}`,
       plural(filtered.rows.length, "linha", "linhas") + (filtered.rows.length !== table.rows.length ? ` de ${fmtInt(table.rows.length)}` : ""),
       f.files ? `${plural(f.files.length, "arquivo escolhido", "arquivos escolhidos")} em Ver no gráfico` +
         (table.missing.length ? ` (${table.missing.length === 1 ? "1 ainda não está" : `${table.missing.length} ainda não estão`} na planilha: grave para ver)` : "")
@@ -2861,9 +2917,9 @@ function PainelView(model) {
       range ? `Created On de ${range[0]} a ${range[1]}` : "", "clique num gráfico para escolher a coluna"].filter(Boolean).join(" · ");
     const k = CBA_DASH.kpis(filtered, model.visualPicks());
     const kpi = (label, v, hot, m) => `<div class="card total${hot ? " hot" : ""}"><div class="label">${label}</div><div class="values"><span class="now">${num(v, m)}</span></div></div>`;
-    $("painel-kpis").innerHTML = kpi("Módulos (18 materiais AT)", k.modules, true) + kpi("Voltage RD 24 V", k.voltage) +
+    $("painel-kpis").innerHTML = kpi(model.kind === "boq" ? "Módulos (17 materiais AT)" : "Módulos (18 materiais AT)", k.modules, true) + kpi("Voltage RD 24 V", k.voltage) +
       kpi("Sensores (P+F e SICK)", k.sensors) + kpi("Total Length (m)", k.length, false, "lenght");
-    $("painel-note").textContent = `Números da ${table.sheet ? `aba ${table.sheet}` : "planilha"}, com as cores e os filtros de cada gráfico do relatório. Uma coluna escolhida no painel Visualizações com muitos valores mostra os ${15} maiores e "Outros".`;
+    $("painel-note").textContent = `Números ${lidos ? "dos arquivos lidos agora" : `da ${table.sheet ? `aba ${table.sheet}` : "planilha"}`}, com as cores e os filtros de cada gráfico do relatório${model.kind === "boq" ? " (KPI_GHG - 2026, tabela Consolidado)" : ""}. Uma coluna escolhida no painel Visualizações com muitos valores mostra os ${15} maiores e "Outros".`;
     board.drawAll();
   });
   model.pdfs.painel = async () => {
@@ -2885,6 +2941,10 @@ function PainelView(model) {
   });
   $("painel-filters").addEventListener("submit", (ev) => ev.preventDefault());
   $("f-clear").addEventListener("click", () => model.setPainelFilters(null));
+  $("f-source").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-source]");
+    if (b && model.painel && b.dataset.source !== (model.painel.source || "lidos")) model.openPainel(model.painel.filters, b.dataset.source);
+  });
 }
 
 // A faixa da versão nova: aparece quando o programa já baixou e conferiu a atualização.

@@ -254,13 +254,45 @@ test("painel: o Total Length soma a coluna escolhida (÷ 1000 se pedir); nas lis
   assert.strictEqual(length(b), 16.308, "BoQ: Module Length (ML) ÷ 1000");
   assert.strictEqual(length(b, { col: "Qty of Modules", div1000: false }), 5);
   assert.deepStrictEqual(DASH.kpis(b), { modules: 2, voltage: 2, sensors: 5, length: 16.308 });
-  // os visuais da BoQ mostram a coluna da lista equivalente, somando Qty of Modules, sem o filtro do .pbix
-  assert.deepStrictEqual(DASH.aggregate(b, vis("pitch")).map((d) => [d.cat, d.value]), [["90", 3], ["60", 2]]);
-  assert.strictEqual(DASH.effective(vis("pitch"), null, b).col, "Pitch (P)");
-  assert.ok(!DASH.effective(vis("pitch"), null, b).changed);
+  // os visuais da BoQ são os do .pbix novo (tabela Consolidado): Pitch (P) como Int64, somando Qty of Modules
+  const bvis = (id) => DASH.VISUALS_BOQ.find((v) => v.id === id);
+  assert.deepStrictEqual(DASH.aggregate(b, bvis("pitch")).map((d) => [d.cat, d.value]), [[90, 3], [60, 2]]);
+  assert.strictEqual(DASH.effective(bvis("pitch"), null, b).col, "Pitch (P)");
+  assert.ok(!DASH.effective(bvis("pitch"), null, b).changed);
   assert.deepStrictEqual(DASH.fieldsOf(b).map((f) => f[0]), b.cols);
-  assert.strictEqual(DASH.visual(b, vis("pitch")).title, "Pitch");
-  assert.deepStrictEqual(DASH.aggregate(b, vis("pitch"), { col: "Sensor Supplier" }).map((d) => d.cat), ["P+F", "Sick"]);
+  assert.ok(b.cols.includes("Len"), "a coluna calculada Len do .pbix");
+  assert.strictEqual(DASH.visual(b, bvis("pitch")).title, "Pitch");
+  assert.deepStrictEqual(DASH.aggregate(b, bvis("pitch"), { col: "Sensor Supplier" }).map((d) => d.cat), ["P+F", "Sick"]);
+});
+
+test("painel das listas BoQ: os 13 visuais do .pbix novo, com VOL, Len, os filtros e os tipos da tabela Consolidado", () => {
+  const bvis = (id) => DASH.VISUALS_BOQ.find((v) => v.id === id);
+  const cols = ["Arquivo Origem", "Qty of Modules", "Between Frames (BF)", "Control Card", "Type of Drivestation", "Function Angle",
+    "Motor Power (Main Drive)", "Gear Ratio (Main Drive)", "Motor Voltage (Main Drive)", "SAP Material Number", "Electrical Interfaces",
+    "Sensor Supplier", "Belt Type", "Module Length (ML)"];
+  const f = "X_Sales_BoQ_List_R15.xlsm";
+  const t = DASH.ofKind({ cols, rows: [
+    [f, 2, 420, "MultiControl2", "CD_GM", 30, 0.035, 18, 24, "AT-RM8310-E2", "AI", "Sick", "Smooth", 1000],
+    [f, 3, 620, "None", "CD_GM", 15.2, 0.05, 42, "400", "AT-RM8340-E1", "BI", "P+F", "PolyV", 500],
+    [f, 1, null, "DriveControl", "OUTRO", null, null, 13, 230, "1111807", "NA", "Other", "Longitudinal groove", null]
+  ] }, "boq");
+  assert.strictEqual(DASH.VISUALS_BOQ.length, 13);
+  assert.strictEqual(DASH.VISUALS_BOQ.reduce((s, v) => s + v.span * (v.rows || 1), 0), 60 * 4, "a grade fecha 4 linhas de 60 colunas");
+  const agg = (id) => DASH.aggregate(t, bvis(id)).map((d) => [d.cat, d.value]);
+  assert.deepStrictEqual(agg("bf"), [[620, 3], [420, 2]], "sem (Em branco)");
+  assert.deepStrictEqual(agg("cards"), [["DriveControl", 1], ["MultiControl2", 2]].sort((a, b) => b[1] - a[1]), "sem None");
+  assert.deepStrictEqual(agg("drive"), [["CD_GM", 5]]);
+  assert.deepStrictEqual(agg("curve"), [[15.2, 3], [30, 2]], "Function Angle é número (15,2 fica 15,2)");
+  assert.deepStrictEqual(agg("gear-ratio"), [[42, 3], [18, 2]], "só com Motor Power (Main Drive) preenchido");
+  assert.deepStrictEqual(agg("power-rd"), [[50, 3], [35, 2]], "VOL = Motor Power × 1000");
+  assert.deepStrictEqual(agg("voltage"), [["400", 3], ["24", 2]], "24 e 400, em texto");
+  assert.deepStrictEqual(agg("materiais"), [["AT-RM8340-E1", 3], ["AT-RM8310-E2", 2]]);
+  assert.deepStrictEqual(agg("interface"), [["BI", 3], ["AI", 2]]);
+  assert.deepStrictEqual(agg("sensor"), [["P+F", 3], ["Sick", 2]]);
+  assert.deepStrictEqual(agg("correia"), [["Smooth", 2], ["Longitudinal groove", 1]]);
+  assert.strictEqual(DASH.totals(t).length, 1.5, "Length = soma de Module Length (ML) ÷ 1000");
+  assert.deepStrictEqual(DASH.kpis(t), { modules: 5, voltage: 2, sensors: 5, length: 1.5 });
+  assert.ok(DASH.visual(t, bvis("power-rd")).svg.includes("#FFDD00"), "35 em amarelo");
 });
 
 test("painel: sem Order Quantity na planilha, soma a outra quantidade ou conta as linhas; Eixo com as colunas dos Ajustes", () => {

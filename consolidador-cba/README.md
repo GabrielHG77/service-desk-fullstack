@@ -201,15 +201,23 @@ Como no Power BI, **clicar num gráfico** abre do lado o painel **Visualizaçõe
 A escolha vale no Conferir e no Painel e fica guardada nos ajustes, separada para cada aba: o que você escolhe nos
 gráficos das listas BoQ não muda os do SAP.
 
-Nas listas BoQ, cada gráfico começa pela coluna da lista equivalente à do SAP (Pitch → Pitch (P), BF → Between Frames
-(BF), Control Cards → Control Card Abbreviation, Sensor Type → Sensor Supplier…), sem o filtro do `.pbix`, que é feito
-para os valores do SAP. Os números de cima vêm de SAP Material Number (os 18 materiais AT), Motor Voltage (Main Drive)
-(24 V) e Sensor Supplier (P+F e SICK), somando Qty of Modules.
+Nas listas BoQ os gráficos são os do **KPI_GHG - 2026.pbix novo**, feito sobre a tabela **Consolidado** (a planilha
+das listas que o app grava): os 13 visuais da página, cada um somando **Qty of Modules**, com o campo e o filtro do
+relatório. BF (Between Frames (BF), sem em branco), Pitch (Pitch (P)), Control Cards (Control Card, sem em branco e sem
+"None"), Power Gear/Drum Moto (Type of Drivestation = CD_GM), Curve Angle (Function Angle), Gear Ratio RD (Gear Ratio
+(Main Drive), só com Motor Power (Main Drive) preenchido), Power RD (a coluna calculada **VOL** = Motor Power (Main
+Drive) × 1000), Voltage RD (Motor Voltage (Main Drive) 24 ou 400), Module Quantity (SAP Material Number, os 17 materiais
+AT do relatório), Interface (Electrical Interfaces AI ou BI), Sensor Type (Sensor Supplier P+F ou Sick), Module Quantity
+(Belt Type Smooth ou Longitudinal groove) e Total Length (a medida **Length** = Module Length (ML) ÷ 1000). Os tipos são
+os da consulta Consolidado do relatório (Between Frames, Pitch, Qty of Modules e Module Length inteiros; Function Angle,
+Motor Power e Gear Ratio números; o resto texto). Os números de cima vêm desses mesmos visuais. Nos arquivos do SAP
+continuam os gráficos da tabela List1.
 
 ### Painel
 
-O botão **Painel**, na faixa de cima, mostra os mesmos gráficos com a planilha como está, sem conferir nem gravar
-nada, com filtros de **Período** (mês de Created On), **Arquivo Origem** e **SOrg.**, e em cima os números do painel:
+O botão **Painel**, na faixa de cima, mostra os mesmos gráficos sem conferir nem gravar nada. Em cima, **Arquivos lidos**
+(o padrão) usa todos os arquivos que o app leu agora, gravados ou não, e acompanha a leitura; **Planilha gravada** usa
+a planilha como está, como o Power BI lê. Tem filtros de **Período** (mês de Created On), **Arquivo Origem** e **SOrg.**, e em cima os números do painel:
 módulos dos 18 materiais AT, Voltage RD 24 V, sensores P+F e SICK e o Total Length.
 
 ### Colunas de cada processo
@@ -336,8 +344,8 @@ Os arquivos do SAP e as listas BoQ não têm nada em comum:
 
 ### Escolher quais arquivos entram
 
-Na barra lateral, a caixinha de cada arquivo (ou Ctrl+clique, ou Shift+clique para um intervalo) marca mais de
-um; clicar no nome marca só ele; **Todos os arquivos** marca todos. A tabela, os cards, os avisos, o
+Na barra lateral, **Buscar arquivo** filtra a lista pelo nome (e **Marcar só estes** marca de uma vez os que aparecem);
+a caixinha de cada arquivo (ou Ctrl+clique, ou Shift+clique para um intervalo) marca mais de um; clicar no nome marca só ele; **Todos os arquivos** marca todos. A tabela, os cards, os avisos, o
 **Gravar N novos** e o **Regravar** valem para os arquivos marcados.
 
 ### Arquivos e planilhas com filtro

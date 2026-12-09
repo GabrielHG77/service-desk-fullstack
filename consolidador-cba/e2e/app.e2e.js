@@ -289,7 +289,13 @@ async function main() {
     await page.waitForFunction(() => window.cbaModel.painel && window.cbaModel.painel.table);
     check("Painel com os 14 gráficos", (await page.$$("#painel-page .pbi-card")).length === 14 && await page.isVisible("#painel"));
     const psub = await page.textContent("#painel-sub");
-    check("Painel diz de onde vêm os números", psub.includes("Consolidado_CBA.xlsx") && psub.includes("4 linhas"), psub);
+    check("Painel com os arquivos lidos agora", psub.includes("Os arquivos lidos agora (2 arquivos, gravados ou não)") && psub.includes("4 linhas") &&
+      (await page.getAttribute('#f-source [data-source="lidos"]', "aria-checked")) === "true", psub);
+    await page.click('#f-source [data-source="planilha"]');
+    await page.waitForFunction(() => window.cbaModel.painel && window.cbaModel.painel.table && document.querySelector("#painel-sub").textContent.includes("Consolidado_CBA.xlsx"));
+    check("ou com a planilha gravada", (await page.textContent("#painel-sub")).includes("4 linhas"));
+    await page.click('#f-source [data-source="lidos"]');
+    await page.waitForFunction(() => document.querySelector("#painel-sub").textContent.includes("Os arquivos lidos agora"));
     const kpis = await page.textContent("#painel-kpis");
     check("Painel: módulos dos 18 materiais AT e Total Length do SAP", kpis.includes("Módulos (18 materiais AT)0") && kpis.includes("Total Length (m)1,5"), kpis);
     await page.selectOption("#f-file", "BR10_06.xlsx");
@@ -340,15 +346,28 @@ async function main() {
     pl = readPlanilha(planilhaBoq);
     check("REV03 gravada por cima", t.includes("1 item atualizado") && pl.rows.length === 4 && pl.by["boq:Obra_Sales_BoQ_List_R15|10"]["Module Length (ML)"] === "1000" &&
       pl.by["boq:Obra_Sales_BoQ_List_R15|10"]["Arquivo Origem"] === "Obra_Sales_BoQ_List_R15_REV03.xlsm", [t, pl.by["boq:Obra_Sales_BoQ_List_R15|10"]]);
+    // Busca na barra lateral: filtra a lista e marca só os que aparecem.
+    await page.fill("#file-q", "obra");
+    await page.waitForFunction(() => document.querySelectorAll("#file-list [data-pick]").length === 3);
+    check("busca de arquivo na barra lateral", (await page.textContent("#file-q-count")) === "3 de 4" && await page.isVisible("#file-q-mark"));
+    await page.click("#file-q-mark");
+    await page.waitForFunction(() => window.cbaModel.selection && window.cbaModel.selection.length === 3);
+    check("marcar só os que aparecem", (await page.textContent("#files-count")) === "3 de 4");
+    await page.fill("#file-q", "");
+    await page.click('#file-list [data-select="all"]');
+    await idle();
     // Painel na aba das listas: as linhas delas, e o Total Length é a soma da Module Length (ML) ÷ 1000 (1 + 0,66 + 0,78).
     await page.click("#painel-btn");
     await page.waitForFunction(() => window.cbaModel.painel && window.cbaModel.painel.table);
     const bk = await page.textContent("#painel-kpis"), bs = await page.textContent("#painel-sub");
     check("Painel das listas: Total Length da Module Length (ML)", bs.includes("4 linhas") && bk.includes("Total Length (m)2,44"), [bs, bk]);
-    // Belt Type pela coluna da lista, somando Qty of Modules (1 + 2 + 1); Pitch (P) foi desmarcada nos Ajustes.
+    // Os gráficos do .pbix novo (tabela Consolidado): BF pela coluna Between Frames (BF), somando Qty of Modules (1 + 2 + 1);
+    // Module Quantity só com Smooth e Longitudinal groove (as listas daqui são PolyV); Pitch (P) foi desmarcada nos Ajustes.
+    const bf = await page.textContent('#painel-page [data-visual="bf"] svg');
     const belt = await page.textContent('#painel-page [data-visual="correia"] svg');
     const bpitch = await page.textContent('#painel-page [data-visual="pitch"] svg');
-    check("gráficos das listas pelas colunas da lista, somando Qty of Modules", belt.includes("PolyV") && belt.includes("4") && bpitch.includes("Sem valores"), [belt, bpitch]);
+    check("gráficos das listas com a lógica do .pbix", bf.includes("420") && bf.includes("4") && belt.includes("Sem valores") && bpitch.includes("Sem valores") &&
+      (await page.$$("#painel-page .pbi-card")).length === 13 && (await page.textContent('#painel-page [data-visual="drive"] .t')) === "Power Gear/Drum Moto", [bf, belt, bpitch]);
     // O Total Length soma a coluna que a pessoa escolher, e só na aba das listas.
     await page.click('#painel-page [data-visual="length"]');
     await page.waitForSelector("#painel-pane:not([hidden])");

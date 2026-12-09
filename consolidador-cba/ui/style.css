@@ -763,3 +763,8 @@ table.cells td.pick { background: var(--accent); color: #171717; font-weight: 70
 .addcol-mode { display: flex; flex-direction: column; gap: 4px; padding-left: 4px; }
 .addcol-mode .viz-check { font-size: 13px; }
 .abas-miss { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); border: 1px solid var(--ink); font-size: 13px; font-weight: 600; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.side-search { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
+.side-search .filter-search { height: 32px; }
+.side-search .link { align-self: flex-start; font-size: 12px; }
+.source-list li.note { padding: 8px 10px; font-size: 12px; color: var(--ink-2); }
+#f-source { align-self: flex-end; }

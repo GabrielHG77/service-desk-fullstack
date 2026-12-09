@@ -61,6 +61,39 @@ const VISUALS = [
   { id: "length", type: "bar", title: "Total Length (meters)", measure: "lenght", w: 288, h: 132, span: 13 }
 ];
 
+// O painel das listas BoQ: a página do KPI_GHG - 2026.pbix novo, toda feita sobre a tabela Consolidado (a planilha das
+// listas BoQ que o app grava). Cada visual soma Qty of Modules, com o campo, o filtro e a cor amarela do .pbix; Power RD
+// é a coluna calculada VOL (Motor Power (Main Drive) × 1000) e o Total Length a medida Length (Module Length (ML) ÷ 1000).
+// Os filtros que apontam para tabelas que não existem no modelo (Sales Orders, CBA) não filtram nada e ficam de fora.
+const MATERIALS_BOQ = ["AT-BM8350-E1", "AT-BM8411-E1", "AT-BM8465", "AT-RM8110-E1", "AT-RM8111-E1", "AT-RM8310-E2", "AT-RM8320-E2",
+  "AT-RM8330-E2", "AT-RM8330-E3", "AT-RM8340-E1", "AT-RM8711-E3", "AT-RM8731-E3", "AT-RM8731-E4", "AT-RM8811-E3", "AT-RM8830-E1",
+  "AT-RM8841-E2", "AT-BC4727"];
+const VISUALS_BOQ = [
+  { id: "bf", type: "pie", title: "BF", col: "Between Frames (BF)", w: 300, h: 178, span: 14, pct: 0, exclude: [NULL], colors: [[N(420), YELLOW]] },
+  { id: "pitch", type: "donut", title: "Pitch", col: "Pitch (P)", w: 315, h: 178, span: 14, pct: 1, exclude: [NULL], colors: [[N(90), YELLOW]] },
+  { id: "cards", type: "pie", title: "Control Cards", col: "Control Card", w: 336, h: 179, span: 15, pct: 1, exclude: [NULL, S("None")],
+    colors: [[S("MultiControl2"), YELLOW], [S("MultiControl"), YELLOW], [S("MC2"), YELLOW]] },
+  { id: "drive", type: "pie", title: "Power Gear/Drum Moto", col: "Type of Drivestation", w: 376, h: 178, span: 17, pct: 1, include: [S("CD_GM")],
+    colors: [[S("CD_GM"), YELLOW]] },
+  { id: "curve", type: "donut", title: "Curve Angle", col: "Function Angle", w: 408, h: 183, span: 18, pct: 1, exclude: [NULL], colors: [[N(30), YELLOW]] },
+  { id: "gear-ratio", type: "donut", title: "Gear Ratio RD", col: "Gear Ratio (Main Drive)", w: 417, h: 183, span: 18, pct: 1,
+    requires: ["Motor Power (Main Drive)"], filterNote: "Motor Power (Main Drive) não é (Em branco)", colors: [[N(5.95), YELLOW], [N(18), YELLOW]] },
+  { id: "power-rd", type: "donut", title: "Power RD", col: "VOL", w: 265, h: 183, span: 12, pct: 1, exclude: [NULL], colors: [[N(35), YELLOW]] },
+  { id: "voltage", type: "pie", title: "Voltage RD", col: "Motor Voltage (Main Drive)", w: 255, h: 183, span: 12, pct: 0, include: [S("24"), S("400")],
+    colors: [[S("24"), YELLOW]] },
+  { id: "materiais", type: "column", title: "Module Quantity", col: "SAP Material Number", w: 743, h: 269, span: 34, rows: 2, include: MATERIALS_BOQ.map(S),
+    filterNote: "SAP Material Number é um dos 17 materiais AT" },
+  { id: "interface", type: "treemap", title: "Interface", col: "Electrical Interfaces", w: 257, h: 137, span: 13, include: [S("AI"), S("BI")], colors: [[S("AI"), YELLOW]] },
+  { id: "sensor", type: "funnel", title: "Sensor Type", col: "Sensor Supplier", w: 289, h: 131, span: 13, include: [S("P+F"), S("Sick")] },
+  { id: "correia", type: "column", title: "Module Quantity", col: "Belt Type", w: 258, h: 132, span: 13, include: [S("Smooth"), S("Longitudinal groove")] },
+  { id: "length", type: "bar", title: "Total Length (meters)", measure: "lenght", w: 288, h: 132, span: 13 }
+];
+// Os tipos da consulta Consolidado do .pbix ("Tipo Alterado"): Int64 arredonda; type number fica número; o resto, texto.
+const BOQ_INT = ["Sales Doc.", "Item", "Between Frames (BF)", "Pitch (P)", "Qty of Modules", "Module Length (ML)"];
+const BOQ_NUM = ["Function Angle", "Motor Power (Main Drive)", "Gear Ratio (Main Drive)", "VOL", "Len"];
+// Os visuais de cada aba do app: o SAP (List1) ou as listas BoQ (Consolidado).
+const visualsOf = (kind) => (kind === "boq" ? VISUALS_BOQ : VISUALS);
+
 // As colunas da List1 que um visual pode mostrar (o "Eixo" do painel Visualizações) e os tipos de gráfico.
 const FIELDS = [
   ["CC_VBAP_MATNR", "Material (SAP)"], ["Material", "Material"], ["SOrg.", "SOrg."], ["Created On", "Created On (mês)"],
@@ -142,8 +175,14 @@ function toInt(v) {
 const ptText = (n) => String(Number(n.toPrecision(15))).replace(".", ",");
 
 // O valor de uma célula como o modelo do Power BI o guarda: inteiro, texto ou null.
-function modelValue(col, v) {
+function modelValue(col, v, kind) {
   if (v == null || v === "") return null;
+  if (kind === "boq") {
+    const c = loose(col);
+    if (BOQ_INT.some((x) => loose(x) === c)) return toInt(v);
+    if (BOQ_NUM.some((x) => loose(x) === c)) { const n = ptNum(v); return n == null ? String(v) : Number(n.toPrecision(15)); }
+    return typeof v === "number" ? ptText(v) : String(v).trim();
+  }
   if (INT_COLS.has(col)) return toInt(v);
   return typeof v === "number" ? ptText(v) : String(v);
 }
@@ -177,12 +216,13 @@ function effective(vis, pick, table) {
   const boq = isBoq(table);
   const fields = table ? fieldsOf(table) : FIELDS;
   const known = (c) => fields.some((f) => f[0] === c);
-  const base = boq ? findCol(table.cols, BOQ_EQUIV[vis.col]) || BOQ_EQUIV[vis.col] || vis.col : vis.col;
+  const real = (c) => (table && boq ? findCol(table.cols, c) || c : c);
+  const base = real(vis.col);
   const col = !vis.measure && p.col && known(p.col) ? p.col : base;
-  const own = !boq && col === vis.col;
-  const isBase = col === base;
+  const own = col === base;
+  const isBase = own;
   const type = !vis.measure && TYPES.some((t) => t[0] === p.type) ? p.type : vis.type;
-  const owner = own ? vis : boq ? null : VISUALS.find((v) => v.col === col && v.colors && v.labels !== false);
+  const owner = own ? vis : visualsOf(boq ? "boq" : "sap").find((v) => v.col && real(v.col) === col && v.colors && v.labels !== false);
   return {
     col, own, type, blank: !own && !!p.blank,
     title: isBase || vis.measure ? vis.title : FIELD_LABEL[col] || col,
@@ -226,18 +266,21 @@ function aggregate(table, vis, pick) {
     return sum == null ? [] : [{ key: "total", cat: null, value: sum }];
   }
   const e = effective(vis, pick, table);
-  const qcol = qtyColOf(table);
+  const qcol = qtyColOf(table), kind = table.kind;
   const month = e.col === "Created On";
+  // Outras colunas que o .pbix exige preenchidas (Gear Ratio RD: Motor Power (Main Drive) não é em branco).
+  const need = e.own && vis.requires ? vis.requires.map((c) => (isBoq(table) ? findCol(table.cols, c) || c : c)) : [];
   const inc = e.own && vis.include && new Set(vis.include.map(litKey));
   const exc = e.own && vis.exclude && new Set(vis.exclude.map(litKey));
   const sums = new Map();
   for (const r of table.rows) {
     let cat;
     if (month) { const m = monthOf(get(r, e.col)); cat = m && monthLabel(m); }
-    else cat = modelValue(e.col, get(r, e.col));
+    else cat = modelValue(e.col, get(r, e.col), kind);
     const k = month && cat ? "m:" + monthOf(get(r, e.col)) : keyOf(cat);
     if ((inc && !inc.has(k)) || (exc && exc.has(k)) || (!e.own && !e.blank && cat == null)) continue;
-    const q = qcol ? modelValue("Order Quantity", get(r, qcol)) : 1;
+    if (need.some((c) => modelValue(c, get(r, c), kind) == null)) continue;
+    const q = qcol ? modelValue(kind === "boq" ? qcol : "Order Quantity", get(r, qcol), kind) : 1;
     if (q == null) continue; // Sum ignora o vazio, e uma categoria só com vazios não aparece
     const prev = sums.get(k);
     if (prev) prev.value += q; else sums.set(k, { key: k, cat, value: q });
@@ -256,37 +299,28 @@ function aggregate(table, vis, pick) {
 function totals(table, picks = {}) {
   const qi = table.cols.indexOf(qtyColOf(table));
   let qty = 0;
-  for (const r of table.rows) qty += (qi >= 0 && modelValue("Order Quantity", r[qi])) || 0;
-  const len = aggregate(table, VISUALS.find((v) => v.measure === "lenght"), picks.length);
+  const qn = table.kind === "boq" ? table.cols[qi] : "Order Quantity";
+  for (const r of table.rows) qty += (qi >= 0 && modelValue(qn, r[qi], table.kind)) || 0;
+  const len = aggregate(table, visualsOf(table.kind).find((v) => v.measure === "lenght"), picks.length);
   return { rows: table.rows.length, qty, length: len.length ? len[0].value : 0 };
 }
 
-const sumOf = (table, id) => aggregate(table, VISUALS.find((v) => v.id === id)).reduce((s, d) => s + d.value, 0);
+const sumOf = (table, id) => aggregate(table, visualsOf(table.kind).find((v) => v.id === id)).reduce((s, d) => s + d.value, 0);
 // Os números de cima do Painel: módulos dos 18 materiais AT, Voltage RD 24 V, sensores (P+F e SICK) e o Length. Nas
 // listas BoQ, pelas colunas da lista: SAP Material Number, Motor Voltage (Main Drive) e Sensor Supplier.
 function kpis(table, picks = {}) {
   const length = totals(table, picks).length;
   if (!isBoq(table)) return { modules: sumOf(table, "materiais"), voltage: sumOf(table, "voltage"), sensors: sumOf(table, "sensor"), length };
-  const at = new Map(table.cols.map((c, i) => [c, i]));
-  const get = (r, c) => (c && at.has(c) ? r[at.get(c)] : null);
-  const qc = qtyColOf(table), mat = findCol(table.cols, "SAP Material Number"), vol = findCol(table.cols, "Motor Voltage (Main Drive)"),
-    sen = findCol(table.cols, "Sensor Supplier");
-  const mats = new Set(MATERIALS);
-  let modules = 0, voltage = 0, sensors = 0;
-  for (const r of table.rows) {
-    const q = qc ? ptNum(get(r, qc)) || 0 : 1;
-    if (mats.has(String(get(r, mat) ?? "").trim().toUpperCase())) modules += q;
-    if (ptNum(get(r, vol)) === 24) voltage += q;
-    if (/sick|p\s*\+\s*f|pepperl/i.test(String(get(r, sen) ?? ""))) sensors += q;
-  }
-  return { modules, voltage, sensors, length };
+  // Listas BoQ: os mesmos visuais do .pbix (Module Quantity dos 17 materiais, Voltage RD só o 24, Sensor Type).
+  const v24 = aggregate(table, VISUALS_BOQ.find((v) => v.id === "voltage")).find((d) => d.key === "s:24");
+  return { modules: sumOf(table, "materiais"), voltage: v24 ? v24.value : 0, sensors: sumOf(table, "sensor"), length };
 }
 
 // O que muda em cada visual de antes para depois (com a coluna que cada um mostra): categorias com outro valor, as
 // que aparecem e as que somem.
 function compare(before, after, picks = {}) {
   const out = [];
-  for (const vis of VISUALS) {
+  for (const vis of visualsOf(after.kind || before.kind)) {
     const pick = picks[vis.id];
     const b = new Map(aggregate(before, vis, pick).map((d) => [d.key, d]));
     const a = new Map(aggregate(after, vis, pick).map((d) => [d.key, d]));
@@ -314,10 +348,19 @@ function ofFiles(table, names) {
 
 // Só as linhas de uma aba do app: as das listas BoQ (Arquivo Origem de uma Sales BoQ List) ou as do SAP (as outras).
 // Numa planilha com as duas juntas, os gráficos de cada aba não se misturam.
-function ofKind(table, kind) {
+function ofKind(table, kind, all) {
   const i = table.cols.indexOf("Arquivo Origem");
   const boq = (r) => i >= 0 && /boq/i.test(String(r[i] ?? ""));
-  return { ...table, kind, rows: table.rows.filter((r) => (kind === "boq" ? boq(r) : !boq(r))) };
+  // all: as linhas já são todas da aba (a tabela do app); senão, pelo nome do arquivo (uma planilha com as duas juntas).
+  const out = { ...table, kind, rows: all ? table.rows : table.rows.filter((r) => (kind === "boq" ? boq(r) : !boq(r))) };
+  if (kind !== "boq") return out;
+  // As colunas calculadas da tabela Consolidado no .pbix: VOL = Motor Power (Main Drive) × 1000; Len = Module Length (ML) ÷ 1000.
+  const extra = [["VOL", "Motor Power (Main Drive)", (n) => n * 1000], ["Len", "Module Length (ML)", (n) => n / 1000]]
+    .map(([name, from, fn]) => [name, out.cols.indexOf(findCol(out.cols, from) || ""), fn]).filter(([name, at]) => at >= 0 && !out.cols.includes(name));
+  if (!extra.length) return out;
+  out.cols = [...out.cols, ...extra.map((x) => x[0])];
+  out.rows = out.rows.map((r) => [...r, ...extra.map(([, at, fn]) => { const n = ptNum(r[at]); return n == null ? null : Number(fn(n).toPrecision(15)); })]);
+  return out;
 }
 
 // Os valores de uma coluna (para os filtros do Painel), e as linhas que passam nos filtros escolhidos:
@@ -706,7 +749,7 @@ function visual(table, vis, pick, w = vis.w, h = vis.h - TITLE_H) {
   };
 }
 
-const api = { VISUALS, FIELDS, TYPES, TITLE_H, theme, modelValue, effective, filterText, aggregate, compare, totals, kpis, fieldsOf, qtyColOf, lengthOf, findCol,
+const api = { VISUALS, VISUALS_BOQ, visualsOf, FIELDS, TYPES, TITLE_H, theme, modelValue, effective, filterText, aggregate, compare, totals, kpis, fieldsOf, qtyColOf, lengthOf, findCol,
   valuesOf, filterTable, ofKind, ofFiles, dateRange, monthLabel, visual, fmtInt };
 root.CBA_DASH = api;
 if (typeof module === "object" && module.exports) module.exports = api;

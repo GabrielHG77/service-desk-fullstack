@@ -425,3 +425,8 @@ go test ./...
 node e2e/core.test.js   # a consolidação (core.js), sem tela
 node e2e/app.e2e.js     # o app inteiro num Chromium, com arquivos do SAP e listas BoQ (precisa do pacote playwright)
 ```
+
+## Licença
+
+MIT (arquivo `LICENSE`): quem receber o projeto pode usar, copiar, alterar e distribuir o código, mantendo o aviso de
+licença junto. As fontes e bibliotecas que vão dentro do programa têm as licenças delas (`LICENSE-*.txt`).
